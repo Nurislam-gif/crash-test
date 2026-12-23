@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Краш-тест перевода денег</title>
+<meta name="claude:search" content="Краш-тест денежных процессов для системного аналитика: процесс собирается из шагов (проверить остаток, лимит, заморозить, запрос во внешнюю систему, списать), а движок сам выводит поломки и показывает на схеме, где деньги застряли, ушли дважды или пропали. Есть шаблоны перевода, оплаты на маркетплейсе и частичного возврата по QR, свои решения, схема последовательности, журнал решений и тест-кейсы для выгрузки.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<main>
+<div class="top">
+  <h1>Краш-тест</h1>
+  <select id="plist" aria-label="Мои процессы"></select>
+  <button class="sm" id="new">+ Новый</button>
+</div>
+<div id="tpls" class="tpls" hidden></div>
+<div class="row" style="margin-bottom:12px">
+  <input class="pname" id="pname" aria-label="Название процесса">
+  <button class="sm" id="dup">Копия</button>
+  <button class="sm dng" id="del">Удалить</button>
+  <span id="saved" role="status"></span>
+</div>
+<div id="confirm" class="confirm" hidden></div>
+<div class="views" role="group" aria-label="Раздел">
+  <button data-v="proc">Процесс</button><button data-v="crash">Краш-тест</button><button data-v="out">Итог</button>
+</div>
+
+<section id="v-proc" hidden>
+  <div class="panel">
+    <div class="grid">
+      <label class="f">Кто платит<input id="e_payer"></label>
+      <label class="f">Его банк<input id="e_bank"></label>
+      <label class="f">Сумма, ₸<input id="e_amount" inputmode="numeric"></label>
+      <label class="f">Это возврат: оплачено, ₸<input id="e_limit" inputmode="numeric" placeholder="не возврат"></label>
+    </div>
+    <h2 style="font-size:18px;margin:18px 0 8px">Получатели</h2>
+    <div class="recs" id="recs"></div>
+    <button class="sm" id="addRec" style="margin-top:8px">+ Получатель</button>
+    <h2 style="font-size:18px;margin:18px 0 8px">Шаги</h2>
+    <ol class="steps" id="steps"></ol>
+    <button class="sm" id="addStep" style="margin-top:8px">+ Шаг</button>
+    <h2 style="font-size:18px;margin:18px 0 8px">Какие поломки проверять</h2>
+    <div id="faultsOn"></div>
+  </div>
+  <p style="margin-top:14px"><button class="sm pri" data-go="crash">Ломать процесс →</button></p>
+</section>
+
+<section id="v-crash" hidden>
+  <div class="tabs" id="tabs" role="group" aria-label="Поломки"></div>
+  <div class="scene" aria-live="polite">
+    <div class="flow" id="flow"></div>
+    <div class="cap" id="cap"></div>
+    <div class="row" style="margin-top:8px"><button class="sm" id="replay">▶ Ещё раз</button></div>
+  </div>
+  <p class="q" id="q"></p>
+  <div class="opts" id="opts"></div>
+  <details class="own" id="own">
+    <summary>Своё решение</summary>
+    <div class="chain" id="chain"></div>
+    <div class="opts" id="opsAdd"></div>
+  </details>
+  <div id="res"></div>
+</section>
+
+<section id="v-out" hidden>
+  <div class="banner" id="banner"></div>
+  <h2>Схема</h2>
+  <div class="seq" id="seq"></div>
+  <h2>Решения</h2>
+  <table class="stack"><thead><tr><th>Поломка</th><th>Решение</th><th>Почему</th><th>Проверка</th></tr></thead><tbody id="log"></tbody></table>
+  <h2>Тест-кейсы</h2>
+  <table class="stack"><thead><tr><th>ID</th><th>Когда</th><th>Решение</th><th>Ожидаем</th><th>Сейчас</th></tr></thead><tbody id="tcs"></tbody></table>
+  <h2>Забрать</h2>
+  <div class="row">
+    <button class="sm pri" id="cpMd">Скопировать всё (Markdown)</button>
+    <button class="sm" id="cpMm">Скопировать схему (Mermaid)</button>
+    <button class="sm" id="dlMd" hidden>Скачать .md</button>
+    <button class="sm" id="dlJson">Скачать процесс .json</button>
+    <label class="sm" style="display:inline-flex;align-items:center;cursor:pointer">Открыть .json<input type="file" id="imp" accept=".json,application/json" hidden></label>
+    <span id="copied" role="status"></span>
+  </div>
+</section>
+<p class="hint" style="margin-top:30px">Поломки и последствия не написаны заранее: их выводит код из шагов процесса.</p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
