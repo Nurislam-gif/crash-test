@@ -70,7 +70,7 @@ function renderTop() {
   $('tpls').innerHTML = E.TEMPLATES.map(t => `<button class="tpl" data-tpl="${t.tpl}">${esc(t.name)}</button>`).join('');
   const c = $('confirm');
   c.hidden = !ui.confirm;
-  c.innerHTML = `<div class="row"><b>Удалить «${esc(cur.name)}»?</b><button class="sm dng" id="delYes">Удалить</button><button class="sm" id="delNo">Нет</button></div>`;
+  c.innerHTML = `<div class="row"><b>Удалить «${esc(cur.name)}»?</b><button class="btn dng" id="delYes">Удалить</button><button class="btn" id="delNo">Нет</button></div>`;
   for (const b of document.querySelectorAll('.views button')) b.setAttribute('aria-pressed', b.dataset.v === ui.view);
   for (const v of ['proc', 'crash', 'out']) $('v-' + v).hidden = ui.view !== v;
 }
@@ -94,28 +94,31 @@ function renderProc() {
 let timer = null, curRun = null, ref = null;
 function coins(v, cls, unit) {
   if (!v) return '';
-  if (v < 0) return `<div class="coin x">${fmt(v)}</div>`;
-  if (!unit || v % unit || v / unit > 3) return `<div class="coin ${cls}">${fmt(v)}</div>`;
-  return Array.from({ length: v / unit }, () => `<div class="coin ${cls}">${fmt(unit)}</div>`).join('');
+  if (v < 0) return `<span class="coin x">${fmt(v)}</span>`;
+  if (!unit || v % unit || v / unit > 3) return `<span class="coin ${cls}">${fmt(v)}</span>`;
+  return Array.from({ length: v / unit }, () => `<span class="coin ${cls}">${fmt(unit)}</span>`).join('');
 }
 const BAD = /молчит|лежит|не получ|потерял|ошибка|ждём|ничего/;
+const hotOf = (p, h) => { const s = h && p.steps.find(x => x.id === h); return s ? 'x:' + s.party : h; };
 function scene(st, i, total) {
   const p = cur, parties = [...new Set(p.steps.filter(s => s.t === 'call').map(s => s.party))];
-  const hotBox = st.hot && p.steps.find(s => s.id === st.hot) ? 'x:' + p.steps.find(s => s.id === st.hot).party : st.hot;
-  const box = (id, title, sub, body) => `<div class="box${hotBox === id ? ' hot' : ''}"><h3>${esc(title)}</h3><div class="sub">${esc(sub)}</div>${body}</div>`;
-  const parts = [
-    box('payer', p.payer, 'счёт', `<div class="coins">${coins(st.bal.payer, 'c', p.amount)}</div>`),
-    box('bank', p.bank, 'заморожено', `<div class="coins">${coins(st.frozen, 'h', p.amount)}${st.loss ? `<div class="coin x">−${fmt(st.loss)} из своих</div>` : ''}</div>`),
+  const seen = new Set(curRun.steps.slice(0, i + 1).map(x => hotOf(p, x.hot)));
+  const hot = hotOf(p, st.hot);
+  const node = (id, title, sub, chips, broken) => `<div class="node ${id === 'payer' || p.recipients.some(r => r.id === id) ? 'pp' : id === 'bank' ? 'bk' : 'ex'}${hot === id ? ' hot' : ''}${broken ? ' broken' : seen.has(id) || id === 'payer' ? ' on' : ''}"><div class="pin"><i></i></div><div><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="chips">${chips}</div></div>`;
+  const rows = [
+    node('payer', p.payer, 'счёт плательщика', coins(st.bal.payer, 'c', p.amount)),
+    node('bank', p.bank, 'замораживает и списывает', coins(st.frozen, 'h', p.amount) + (st.loss ? `<span class="coin x">−${fmt(st.loss)} из своих</span>` : '')),
     ...parties.map(name => {
       const steps = p.steps.filter(s => s.t === 'call' && s.party === name);
       const t = steps.map(s => st.tags[s.id]).filter(Boolean).pop();
-      const eff = steps.some(s => s.eff === 'credit') ? 'зачисляет' : 'проверяет';
-      return box('x:' + name, name, eff, t ? `<div class="tag${BAD.test(t) ? ' bad' : ''}">${esc(t)}</div>` : '');
+      const bad = t && BAD.test(t);
+      if (t) seen.add('x:' + name);
+      return node('x:' + name, name, steps.some(s => s.eff === 'credit') ? 'внешняя система, зачисляет' : 'внешняя система, проверяет', t ? `<span class="tag ${bad ? 'bad' : 'ok'}">${esc(t)}</span>` : '', bad);
     }),
-    ...p.recipients.map(r => box(r.id, r.name, 'счёт', `<div class="coins">${coins(st.bal[r.id], 'r', ref.delta[r.id] > 0 ? ref.delta[r.id] : 0)}</div>`)),
+    ...p.recipients.map(r => (st.bal[r.id] && seen.add(r.id), node(r.id, r.name, 'счёт получателя', coins(st.bal[r.id], 'r', ref.delta[r.id] > 0 ? ref.delta[r.id] : 0)))),
   ];
-  $('flow').innerHTML = parts.join('<div class="arrow">→</div>');
-  $('cap').innerHTML = `<span class="n">${i + 1}/${total}</span><span>${esc(st.t)}${st.stuck ? ' <b style="color:var(--red)">· тупик</b>' : ''}</span>`;
+  $('flow').innerHTML = rows.join('');
+  $('cap').innerHTML = `<span class="n">${i + 1}/${total}</span><span${st.stuck ? ' class="stuck"' : ''}>${esc(st.t)}${st.stuck ? ' · тупик' : ''}</span>`;
 }
 function play(from) {
   clearInterval(timer);
@@ -132,7 +135,7 @@ function renderCrash(mode) {
   if (!FS.length) { $('tabs').innerHTML = ''; $('flow').innerHTML = ''; $('q').textContent = 'Все поломки выключены'; $('opts').innerHTML = ''; $('res').innerHTML = ''; $('own').hidden = true; return; }
   let f = FS.find(x => x.id === ui.f[p.id]) || FS[0]; ui.f[p.id] = f.id;
   const ev = E.evaluate(p, f, undefined, ref);
-  $('tabs').innerHTML = FS.map(x => { const e = E.evaluate(p, x, undefined, ref); return `<button class="tab" data-f="${esc(x.id)}" aria-pressed="${x.id === f.id}"><span class="dot ${!e ? '' : e.bad ? 'bad' : 'ok'}"></span>${esc(x.title)}</button>`; }).join('');
+  $('tabs').innerHTML = FS.map(x => { const e = E.evaluate(p, x, undefined, ref); return `<button class="tab" data-f="${esc(x.id)}" aria-pressed="${x.id === f.id}"><span class="dot ${!e ? '' : e.bad ? 'bad' : 'ok'}"></span>${esc(x.title)}<span class="st">${e ? (e.rs.length - e.bad) + '/' + e.rs.length : ''}</span></button>`; }).join('');
   $('q').textContent = f.q;
   const curOps = E.decisionOps(p, f);
   $('opts').innerHTML = f.noChoice ? '' : E.PRESETS[f.type].map((ops, i) => `<button class="opt" data-pre="${i}" aria-pressed="${same(ops, curOps) && !(p.decisions[f.id] || {}).own}">${esc(E.opsLabel(f.type, ops))}</button>`).join('');
@@ -141,7 +144,7 @@ function renderCrash(mode) {
   if (!f.noChoice && !single) {
     const dd = p.decisions[f.id];
     $('chain').innerHTML = curOps && dd && dd.own
-      ? curOps.map(o => `<span class="op">${esc(E.OPS[f.type][o])}</span>`).join('→') + ' <button class="sm" id="chainClear">Сбросить</button>'
+      ? curOps.map(o => `<span class="op">${esc(E.OPS[f.type][o])}</span>`).join('→') + ' <button class="btn" id="chainClear">Сбросить</button>'
       : '<span class="hint">Нажимайте по порядку:</span>';
     $('opsAdd').innerHTML = Object.entries(E.OPS[f.type]).map(([k, v]) => `<button class="opt" data-add="${k}">+ ${esc(v)}</button>`).join('');
   }
@@ -150,7 +153,7 @@ function renderCrash(mode) {
   else {
     const wi = Math.min(ui.ws[f.id] ?? 0, ev.rs.length - 1), r = ev.rs[wi]; curRun = r.w;
     const d = p.decisions[f.id] || {};
-    $('res').innerHTML = `<p class="verdict ${ev.bad ? 'bad' : 'ok'}">${ev.bad ? `Сломалось в ${ev.bad} из ${ev.rs.length}` : `Выдержало все ${ev.rs.length}`}</p>
+    $('res').innerHTML = `<p class="verdict ${ev.bad ? 'bad' : 'ok'}">${ev.bad ? `Сломалось в ${ev.bad} из ${ev.rs.length} случаев` : `Выдержало все ${ev.rs.length} случая`}</p>
       ${ev.rs.length > 1 ? `<div class="worlds">${ev.rs.map((x, i) => `<button class="w" data-w="${i}" aria-pressed="${i === wi}"><b class="${x.issues.length ? 'bad' : 'ok'}">${x.issues.length ? '✗' : '✓'}</b>${esc(x.wd.name)}</button>`).join('')}</div>` : ''}
       <ul class="issues">${r.issues.length ? r.issues.map(x => `<li>${esc(x)}</li>`).join('') : '<li class="ok">Деньги там, где должны быть</li>'}</ul>
       ${f.noChoice ? '' : `<input class="why" id="why" placeholder="Почему так (для разработчиков)" value="${esc(d.why || '')}">`}`;
@@ -188,15 +191,15 @@ function seqSvg(p) {
   const cx = i => cw / 2 + i * cw;
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Схема последовательности"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
   cols.forEach((c, i) => {
-    s += `<line x1="${cx(i)}" y1="46" x2="${cx(i)}" y2="${H - 6}" stroke="var(--line)" stroke-width="2" stroke-dasharray="4 4"/>`;
-    s += `<rect x="${cx(i) - 68}" y="6" width="136" height="38" rx="9" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/><text x="${cx(i)}" y="30" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">${esc(c.length > 18 ? c.slice(0, 17) + '…' : c)}</text>`;
+    s += `<line x1="${cx(i)}" y1="46" x2="${cx(i)}" y2="${H - 6}" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="3 5"/>`;
+    s += `<rect x="${cx(i) - 68}" y="6" width="136" height="38" rx="10" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/><text x="${cx(i)}" y="30" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">${esc(c.length > 18 ? c.slice(0, 17) + '…' : c)}</text>`;
   });
   rows.forEach((r, k) => {
     const y = 74 + k * 38;
-    if (r.note) { const x1 = Math.min(cx(r.a), cx(r.b)) - 60, x2 = Math.max(cx(r.a), cx(r.b)) + 60; s += `<rect x="${x1}" y="${y - 16}" width="${x2 - x1}" height="26" rx="6" fill="var(--amber)"/><text x="${(x1 + x2) / 2}" y="${y + 2}" text-anchor="middle" font-size="12" font-weight="700" fill="#111">${esc(r.note)}</text>`; return; }
-    if (r.a === r.b) { const x = cx(r.a); s += `<path d="M${x} ${y - 8} h28 v14 h-26" fill="none" stroke="var(--blue)" stroke-width="2" marker-end="url(#ah)" style="color:var(--blue)"/><text x="${x + 34}" y="${y + 2}" font-size="13" fill="var(--ink)">${esc(r.t)}</text>`; return; }
+    if (r.note) { const mid = (cx(r.a) + cx(r.b)) / 2, w = Math.min(W - 8, Math.max(Math.abs(cx(r.b) - cx(r.a)) + 120, r.note.length * 6.9 + 28)), x1 = Math.max(4, Math.min(mid - w / 2, W - 4 - w)), x2 = x1 + w; s += `<rect x="${x1}" y="${y - 16}" width="${x2 - x1}" height="26" rx="13" fill="var(--acc)"/><text x="${(x1 + x2) / 2}" y="${y + 2}" text-anchor="middle" font-size="12" font-weight="500" fill="#fff">${esc(r.note)}</text>`; return; }
+    if (r.a === r.b) { const x = cx(r.a); s += `<path d="M${x} ${y - 8} h28 v14 h-26" fill="none" stroke="var(--ink)" stroke-width="2" marker-end="url(#ah)" style="color:var(--ink)"/><text x="${x + 34}" y="${y + 2}" font-size="13" fill="var(--ink)">${esc(r.t)}</text>`; return; }
     const x1 = cx(r.a), x2 = cx(r.b);
-    s += `<line x1="${x1}" y1="${y}" x2="${x2 + (x2 > x1 ? -4 : 4)}" y2="${y}" stroke="var(--blue)" stroke-width="2"${r.dash ? ' stroke-dasharray="6 4"' : ''} marker-end="url(#ah)" style="color:var(--blue)"/><text x="${(x1 + x2) / 2}" y="${y - 6}" text-anchor="middle" font-size="13" fill="var(--ink)">${esc(r.t)}</text>`;
+    s += `<line x1="${x1}" y1="${y}" x2="${x2 + (x2 > x1 ? -4 : 4)}" y2="${y}" stroke="var(--ink)" stroke-width="2"${r.dash ? ' stroke-dasharray="6 4"' : ''} marker-end="url(#ah)" style="color:var(--ink)"/><text x="${(x1 + x2) / 2}" y="${y - 6}" text-anchor="middle" font-size="13" fill="var(--ink)">${esc(r.t)}</text>`;
   });
   return s + '</svg>';
 }
