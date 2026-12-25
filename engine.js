@@ -9,8 +9,21 @@ export const BLOCKS = {
   hold: 'Заморозить деньги',
   call: 'Запрос во внешнюю систему',
   settle: 'Списать окончательно',
+  notify: 'Уведомить клиента',
 };
 export const EFFECTS = { credit: 'зачисляет', approve: 'только проверяет' };
+// Процесс без денег (заявка): те же блоки, другой смысл
+export const KINDS = { money: 'С деньгами', request: 'Без денег: заявка' };
+const BLOCKS_REQ = {
+  hold: 'Сохранить заявку',
+  call: 'Запрос во внешнюю систему',
+  settle: 'Зафиксировать решение',
+  notify: 'Уведомить клиента',
+};
+const EFFECTS_REQ = { approve: 'проверяет', credit: 'создаёт запись' };
+export const isReq = p => p && p.kind === 'request';
+export const blocksOf = p => isReq(p) ? BLOCKS_REQ : BLOCKS;
+export const effectsOf = p => isReq(p) ? EFFECTS_REQ : EFFECTS;
 
 export const fmt = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('ru-RU') + ' ₸';
 
@@ -55,6 +68,13 @@ export const OPS = {
     recon: 'Сверить состояние с банком, потом продолжить',
   },
 };
+const OPS_REQ = {
+  timeout: { refund: 'Закрыть заявку с отказом', reverse: 'Отменить созданные записи и отказать' },
+  decline: { refund: 'Закрыть заявку с отказом', reverse: 'Отменить созданные записи и отказать', skip: 'Пропустить ошибку и одобрить дальше' },
+  double: { both: 'Принять обе заявки', dedup: 'Отклонять одинаковые 5 минут', idem: 'Ключ заявки' },
+  crash: { rollback: 'Откатить незавершённое: закрыть заявку', recon: 'Сверить состояние с системами, потом продолжить', restart: 'Подать заявку заново' },
+};
+export const opName = (type, op, p) => (isReq(p) && OPS_REQ[type] && OPS_REQ[type][op]) || OPS[type][op] || op;
 // Одиночные операции: после них дальше по списку не идём
 const SINGLE = new Set(['double', 'funds', 'limit', 'crash']);
 
@@ -66,7 +86,7 @@ export const PRESETS = {
   limit: [['reject'], ['partial']],
   crash: [['nothing'], ['restart'], ['resume'], ['resumeIdem'], ['rollback'], ['recon']],
 };
-export const opsLabel = (type, ops) => ops.map((o, i) => { const t = OPS[type][o] || o; return i ? t[0].toLowerCase() + t.slice(1) : t; }).join(', потом ');
+export const opsLabel = (type, ops, p) => ops.map((o, i) => { const t = opName(type, o, p); return i ? t[0].toLowerCase() + t.slice(1) : t; }).join(', потом ');
 
 // ---------- Модель ----------
 let seq = 0;
@@ -74,20 +94,22 @@ export const newId = p => p + Date.now().toString(36) + (seq++).toString(36);
 
 export function normalize(proc) {
   const p = JSON.parse(JSON.stringify(proc));
-  p.amount = Math.max(1, Math.round(+p.amount || 1));
+  p.kind = p.kind === 'request' ? 'request' : 'money';
+  const R = p.kind === 'request';
+  p.amount = R ? 1 : Math.max(1, Math.round(+p.amount || 1));
   p.recipients = (p.recipients || []).filter(r => r && r.id);
-  if (!p.recipients.length) p.recipients = [{ id: 'r1', name: 'Получатель' }];
-  p.steps = (p.steps || []).filter(s => s && BLOCKS[s.t]);
+  if (!p.recipients.length) p.recipients = [{ id: 'r1', name: R ? 'Запись' : 'Получатель' }];
+  p.steps = (p.steps || []).filter(s => s && blocksOf(p)[s.t]);
   for (const s of p.steps) {
     if (!s.id) s.id = newId('s');
-    s.pct = Math.min(100, Math.max(1, Math.round(+s.pct || 100)));
+    s.pct = R ? 100 : Math.min(100, Math.max(1, Math.round(+s.pct || 100)));
     if (s.t === 'call') {
       s.party = s.party || 'Внешняя система';
       s.eff = EFFECTS[s.eff] ? s.eff : 'credit';
       if (s.eff === 'credit' && !p.recipients.some(r => r.id === s.to)) s.to = p.recipients[0].id;
     }
   }
-  p.limit = p.limit ? Math.max(1, Math.round(+p.limit)) : 0;
+  p.limit = p.limit && !R ? Math.max(1, Math.round(+p.limit)) : 0;
   p.decisions = p.decisions || {};
   p.off = p.off || [];
   return p;
@@ -105,7 +127,7 @@ export function faultsFor(p) {
   const label = s => calls.filter(c => c.party === s.party).length > 1 ? `${s.party} (шаг ${p.steps.indexOf(s) + 1})` : s.party;
   for (const s of p.steps) {
     if (s.t !== 'call') continue;
-    const did = s.eff === 'credit' ? 'Зачислил' : 'Одобрил';
+    const did = s.eff === 'credit' ? (isReq(p) ? 'Создал запись' : 'Зачислил') : 'Одобрил';
     F.push({
       id: 'timeout:' + s.id, type: 'timeout', step: s.id, title: 'Нет ответа: ' + label(s),
       q: label(s) + ' молчит. Что делаем?', expect: [0, 1], start,
@@ -129,10 +151,11 @@ export function faultsFor(p) {
   p.steps.forEach((s, i) => {
     if (i === p.steps.length - 1) return;
     if (!(s.t === 'hold' || (s.t === 'call' && s.eff === 'credit'))) return;
-    const what = s.t === 'hold' ? 'заморозки' : `«${label(s)}»`;
+    const held = isReq(p) ? 'сохранения заявки' : 'заморозки';
+    const what = s.t === 'hold' ? held : `«${label(s)}»`;
     F.push({
       id: 'crash:' + s.id, type: 'crash', step: s.id, title: 'Сбой сервера после ' + what,
-      q: `Наш сервер упал сразу после ${s.t === 'hold' ? 'заморозки' : 'запроса «' + label(s) + '»'} и перезапустился. Что делает процесс?`, expect: [0, 1], start,
+      q: `Наш сервер упал сразу после ${s.t === 'hold' ? held : 'запроса «' + label(s) + '»'} и перезапустился. Что делает процесс?`, expect: [0, 1], start,
       worlds: [
         { id: 'log', name: 'Шаг успел записаться в журнал', logged: true },
         { id: 'nolog', name: 'Шаг прошёл, но в журнал не попал', logged: false },
@@ -140,13 +163,14 @@ export function faultsFor(p) {
     });
   });
   F.push({
-    id: 'double', type: 'double', title: 'Двойной запрос', q: 'Пришёл второй такой же запрос. Что делаем?', start,
+    id: 'double', type: 'double', title: isReq(p) ? 'Двойная заявка' : 'Двойной запрос', q: isReq(p) ? 'Пришла вторая такая же заявка. Что делаем?' : 'Пришёл второй такой же запрос. Что делаем?', start,
     worlds: [
       { id: 'click', name: 'Двойной клик', src: 'click', expect: [1] },
       { id: 'net', name: 'Приложение само повторило', src: 'net', expect: [1] },
-      { id: 'intent', name: 'Нужно было два раза', src: 'intent', expect: [2] },
+      { id: 'intent', name: isReq(p) ? 'Нужны были две заявки' : 'Нужно было два раза', src: 'intent', expect: [2] },
     ],
   });
+  if (isReq(p)) return F.filter(f => !p.off.includes(f.id));
   const hasCheck = p.steps.some(s => s.t === 'check');
   const low = Math.round(A * 0.6);
   F.push({
@@ -171,25 +195,30 @@ export function allFaults(p) { return faultsFor({ ...p, off: [] }); }
 
 // ---------- Прогон одного варианта событий ----------
 export function run(p, f, ops, wd) {
-  const A = p.amount;
+  const A = p.amount, R = isReq(p);
   const w = {
     start: { payer: f.start }, bal: { payer: f.start }, frozen: 0, owed: 0, paid: 0,
     used: 0, preUsed: 0, credited: 0, k: 1, status: 'В обработке',
     final: false, stuck: false, paused: false, refused: false, tags: {}, steps: [], legs: [],
+    told: 0, skipped: [],
   };
   for (const r of p.recipients) { w.bal[r.id] = 0; w.start[r.id] = 0; }
   if (f.type === 'limit' && wd.over) { w.preUsed = Math.max(0, p.limit - Math.round(A * 0.5)); }
   w.pre0 = w.preUsed;
-  const snap = (t, hot) => w.steps.push({ t, hot: hot || '', bal: { ...w.bal }, frozen: w.frozen, tags: { ...w.tags }, loss: 0 });
+  const snap = (t, hot) => w.steps.push({ t, hot: hot || '', bal: { ...w.bal }, frozen: w.frozen, tags: { ...w.tags }, loss: 0, told: w.told });
   const unwind = st => {
-    if (w.frozen) { w.bal.payer += w.frozen; snap('Разморожено и возвращено: ' + fmt(w.frozen), 'payer'); w.frozen = 0; }
+    if (w.frozen) {
+      const x = w.frozen; w.bal.payer += x; w.frozen = 0;
+      snap(R ? `Заявка закрыта: «${st === 'Возврат' ? 'Отказ' : st}»` : 'Разморожено и возвращено: ' + fmt(x), R ? 'bank' : 'payer');
+    }
     w.used = 0; w.status = st;
   };
+  const created = (s, again) => R ? `${s.party}: создан${again ? ' ещё один' : ''} ${recName(p, s.to).toLowerCase()}` : `${s.party}: ${again ? 'ещё ' : ''}зачислено ${fmt(amt(p, s, w.k))} → ${recName(p, s.to)}`;
   const effect = (s, again) => {
     if (s.eff === 'credit') {
       const x = amt(p, s, w.k);
-      w.bal[s.to] += x; w.owed += x; w.credited += x; w.tags[s.id] = 'зачислил'; w.legs.push({ s, x });
-      snap(`${s.party}: ${again ? 'ещё ' : ''}зачислено ${fmt(x)} → ${recName(p, s.to)}`, s.to);
+      w.bal[s.to] += x; w.owed += x; w.credited += x; w.tags[s.id] = R ? 'создал' : 'зачислил'; w.legs.push({ s, x });
+      snap(created(s, again), s.to);
     } else { w.tags[s.id] = 'одобрил'; snap(s.party + ': одобрено', s.id); }
   };
   // отмена: с откатом прошлых зачислений, если в решении есть «reverse»
@@ -197,7 +226,7 @@ export function run(p, f, ops, wd) {
     if (ops && ops.includes('reverse')) {
       for (const l of w.legs) if (l.s.id !== s.id) {
         w.bal[l.s.to] -= l.x; w.owed -= l.x; w.credited -= l.x; w.tags[l.s.id] = 'отменил';
-        snap(`${l.s.party}: зачисление ${fmt(l.x)} отменено`, l.s.to);
+        snap(R ? `${l.s.party}: ${recName(p, l.s.to).toLowerCase()} отменён` : `${l.s.party}: зачисление ${fmt(l.x)} отменено`, l.s.to);
       }
       w.legs = w.legs.filter(l => l.s.id === s.id);
     }
@@ -213,11 +242,11 @@ export function run(p, f, ops, wd) {
     const op = ops[0], who = s.t === 'call' ? s.party : 'ядром банка';
     snap('Сервер перезапустился', 'bank');
     const redo = () => {
-      if (s.t === 'hold') { const x = amt(p, s, w.k); w.bal.payer -= x; w.frozen += x; snap(`${p.bank}: заморожено ещё ${fmt(x)}`, 'bank'); }
+      if (s.t === 'hold') { const x = amt(p, s, w.k); w.bal.payer -= x; w.frozen += x; snap(R ? `${p.bank}: сохранена ещё одна заявка` : `${p.bank}: заморожено ещё ${fmt(x)}`, 'bank'); }
       else effect(s, true);
     };
     if (op === 'nothing') { snap('Операцию никто не продолжил', 'bank'); return 'stuck'; }
-    if (op === 'restart') { snap('Операцию начали заново', 'payer'); return 'restart'; }
+    if (op === 'restart') { snap(R ? 'Заявку подали заново' : 'Операцию начали заново', 'payer'); return 'restart'; }
     if (op === 'rollback') { snap('Откатываем незавершённое', 'bank'); unwind('Возврат'); return 'stop'; }
     if (op === 'recon') { snap(`Сверились с ${who}: шаг уже выполнен, идём дальше`, 'bank'); return 'cont'; }
     if (wd.logged) { snap('По журналу: шаг выполнен, идём дальше', 'bank'); return 'cont'; }
@@ -254,14 +283,18 @@ export function run(p, f, ops, wd) {
       if (s.t === 'hold') {
         const x = amt(p, s, w.k);
         w.bal.payer -= x; w.frozen += x;
-        snap(`${p.bank}: заморожено ${fmt(x)}${w.bal.payer < 0 ? ', счёт в минусе' : ''}`, 'bank');
+        snap(R ? `${p.bank}: заявка сохранена, «На рассмотрении»` : `${p.bank}: заморожено ${fmt(x)}${w.bal.payer < 0 ? ', счёт в минусе' : ''}`, 'bank');
         if (crashHere(withFault, s)) { const c = crashAfter(s); if (c !== 'cont') return c; }
         continue;
       }
       if (s.t === 'settle') {
         const x = amt(p, s, w.k), take = Math.min(w.frozen, x);
         w.frozen -= take; w.bal.payer -= x - take; w.paid += x;
-        snap(`${p.bank}: списано ${fmt(x)} окончательно`, 'bank'); continue;
+        snap(R ? `${p.bank}: решение зафиксировано, «Одобрено»` : `${p.bank}: списано ${fmt(x)} окончательно`, 'bank'); continue;
+      }
+      if (s.t === 'notify') {
+        w.told++;
+        snap(R ? 'Клиенту отправлено: «Заявка одобрена»' : 'Клиенту отправлено: «Операция выполнена»', 'payer'); continue;
       }
       if (s.t === 'call') {
         if (!(withFault && faultHere(s))) {
@@ -322,7 +355,7 @@ export function run(p, f, ops, wd) {
               snap('Снова отказ', s.id);
             }
             if (op === 'refund' || op === 'reverse') { cancel('Отказ', s); return 'stop'; }
-            if (op === 'skip') { w.tags[s.id] = 'ошибка пропущена'; snap('Ошибку пропустили, идём дальше', s.id); go = true; break; }
+            if (op === 'skip') { w.tags[s.id] = 'ошибка пропущена'; if (s.eff === 'approve') w.skipped.push(s.party); snap('Ошибку пропустили, идём дальше', s.id); go = true; break; }
           }
           if (!go) { snap('Повторяем без конца', s.id); return 'stuck'; }
           continue;
@@ -335,8 +368,8 @@ export function run(p, f, ops, wd) {
 
   let r;
   if (f.type === 'double') {
-    snap('Первый запрос', 'payer'); pass(false);
-    snap('Пришёл второй такой же запрос', 'payer');
+    snap(R ? 'Первая заявка' : 'Первый запрос', 'payer'); pass(false);
+    snap(R ? 'Пришла вторая такая же заявка' : 'Пришёл второй такой же запрос', 'payer');
     if (!ops) { w.paused = true; return w; }
     const op = ops[0], usedBefore = w.used;
     const again = () => { w.preUsed += usedBefore; w.used = 0; return pass(false); };
@@ -347,11 +380,11 @@ export function run(p, f, ops, wd) {
     }
     if (op === 'dedup') { w.refused = true; snap('Отклонили: такая же была 5 минут назад', 'payer'); }
     if (op === 'idem') {
-      if (wd.src === 'intent') { snap('Новая форма, новый ключ: новая операция', 'payer'); r = again(); }
-      else snap('Тот же ключ: вернули первую операцию', 'payer');
+      if (wd.src === 'intent') { snap(R ? 'Новая форма, новый ключ: новая заявка' : 'Новая форма, новый ключ: новая операция', 'payer'); r = again(); }
+      else snap(R ? 'Тот же ключ: вернули первую заявку' : 'Тот же ключ: вернули первую операцию', 'payer');
     }
   } else {
-    snap('Старт: ' + fmt(A), 'payer');
+    snap(R ? `${p.payer} отправил заявку` : 'Старт: ' + fmt(A), 'payer');
     r = pass(true);
     if (r === 'pause') { w.paused = true; return w; }
     if (r === 'restart') r = pass(false);
@@ -373,7 +406,37 @@ export function reference(p) {
 }
 
 // ---------- Проверки: одни и те же для любого процесса ----------
+// общая проверка уведомлений: клиенту не сообщили неверный итог и не засыпали дублями
+function checkTold(p, w, n, out) {
+  if (!p.steps.some(s => s.t === 'notify') || w.stuck) return;
+  const okTxt = isReq(p) ? '«заявка одобрена»' : '«операция выполнена»';
+  if (w.told && w.status !== 'Успешно') out.push(`Клиенту сообщили ${okTxt}, а итог другой`);
+  else if (w.told > Math.max(1, n)) out.push(`Клиент получил ${w.told} уведомления вместо ${Math.max(1, n)}`);
+}
+function checkReq(p, f, wd, w, ref) {
+  const out = [], exp = wd.expect || f.expect || [0, 1];
+  const recs = p.recipients.map(r => ({ r, got: w.bal[r.id] - w.start[r.id], one: ref.delta[r.id] || 0 }));
+  const made = recs.reduce((a, x) => a + x.got, 0);
+  if (w.stuck) {
+    out.push(made ? 'Тупик: запись уже создана, а заявка висит без срока' : 'Тупик: заявка висит «На рассмотрении» без срока');
+    return out;
+  }
+  if (w.frozen) out.push(w.status === 'Успешно' ? `Осталась лишняя открытая заявка: ${w.frozen}` : 'Заявка осталась открытой: ни одобрения, ни отказа');
+  const diff = n => recs.reduce((a, x) => a + Math.abs(x.got - n * x.one), 0);
+  const n = exp.reduce((b, x) => (diff(x) <= diff(b) ? x : b), exp[0]);
+  for (const x of recs) {
+    const want = n * x.one;
+    if (x.got > want) out.push(`${x.r.name}: создано ${x.got} вместо ${want}`);
+    else if (x.got < want) out.push(want === 1 ? `Заявка одобрена, а ${x.r.name.toLowerCase()} не создан` : `${x.r.name}: создано ${x.got} вместо ${want}`);
+  }
+  if (w.status !== 'Успешно' && made > 0) out.push(`Клиенту отказали, а ${recs.find(x => x.got > 0).r.name.toLowerCase()} создан`);
+  if (w.status === 'Успешно' && w.skipped.length) out.push(`Одобрено без проверки: ${[...new Set(w.skipped)].join(', ')}`);
+  if (w.refused && n > 1) out.push('Нужная заявка отклонена');
+  checkTold(p, w, n, out);
+  return [...new Set(out)];
+}
 export function check(p, f, wd, w, ref) {
+  if (isReq(p)) return checkReq(p, f, wd, w, ref);
   const out = [];
   const exp = wd.expect || f.expect || [0, 1];
   const names = { payer: p.payer };
@@ -404,6 +467,7 @@ export function check(p, f, wd, w, ref) {
   if (w.bal.payer < 0) out.push(`${p.payer}: минус ${fmt(-w.bal.payer)} без договора`);
   if (p.limit && w.pre0 + w.credited > p.limit) out.push(`Вернули больше, чем оплачено: ${fmt(w.pre0 + w.credited)} из ${fmt(p.limit)}`);
   if (w.status === 'Возврат' && w.credited > 0) out.push('Написали «возврат», а деньги ушли');
+  if (!w.stuck) checkTold(p, w, w.status === 'Успешно' ? Math.max(...exp) : 0, out);
   return [...new Set(out)];
 }
 
@@ -429,9 +493,9 @@ const TECH = [
   [/\b[A-Z][a-z]+[A-Z]\w*|#\w+\(|\w+\.\w+\(/, 'имя класса или метода'],
 ];
 const SAYS = {
-  ok: /успешно|выполнен|отправлен|зачислен|готово|доставлен|прош[её]л/i,
+  ok: /успешно|выполнен|отправлен|зачислен|готово|доставлен|прош[её]л|одобрен/i,
   back: /верн[её]м|вернул|возвращ|разморож/i,
-  fail: /не удалось|ошибк|отклон|отказ|не выполн|не прош/i,
+  fail: /не удалось|ошибк|отклон|отказ|не выполн|не прош|не одобр/i,
   next: /попробуй|повтор|позже|обратит|поддержк|ожида|подожд|сообщим|уведом|пополн|провер|придёт|придет|вернётся|вернется/i,
   ref: /(?:код|номер)\s+(?:обращения|операции)/i,
 };
@@ -458,6 +522,13 @@ export function screenCheck(p, f, ev, msg) {
 // безопасный текст под итог выбранного решения
 export function suggestMsg(p, f, ev) {
   const code = 'Код обращения: 4821-7730.';
+  if (isReq(p)) {
+    if (f.type === 'double') return `Такая заявка уже отправлена, вторую мы не создали. Если нужна ещё одна, подайте её заново. ${code}`;
+    const o = ev && ev.rs.length ? new Set(ev.rs.map(outcome)) : new Set(['wait']);
+    if (o.size === 1 && o.has('back')) return `Не удалось рассмотреть заявку. Попробуйте подать её позже или обратитесь в поддержку. ${code}`;
+    if (o.size === 1 && o.has('ok')) return `Заявка одобрена. ${code}`;
+    return `Заявка на рассмотрении. Сообщим решение до конца дня. ${code}`;
+  }
   if (f.type === 'funds') return `Недостаточно средств. Пополните счёт и повторите перевод. ${code}`;
   if (f.type === 'limit') return `Вернуть можно не больше оплаченной суммы. Проверьте сумму или обратитесь в поддержку. ${code}`;
   if (f.type === 'double') return `Такой перевод уже отправлен, повторно деньги не списаны. Если нужен второй перевод, создайте его заново. ${code}`;
@@ -476,6 +547,12 @@ export function goodPresets(p, f) {
 
 // ---------- Выход: тест-кейсы, sequence, журнал ----------
 const describeEnd = (p, w) => {
+  if (isReq(p)) {
+    const parts = p.recipients.map(r => `${r.name}: ${w.bal[r.id] - w.start[r.id]}`);
+    if (w.frozen) parts.push(`открытых заявок ${w.frozen}`);
+    if (w.told) parts.push(`уведомлений ${w.told}`);
+    return parts.join('; ') + `; статус «${w.status === 'Возврат' ? 'Отказ' : w.status}»`;
+  }
   const parts = [`${p.payer}: ${fmt(w.bal.payer)}`];
   for (const r of p.recipients) parts.push(`${r.name}: ${fmt(w.bal[r.id])}`);
   if (w.frozen) parts.push(`заморожено ${fmt(w.frozen)}`);
@@ -484,6 +561,11 @@ const describeEnd = (p, w) => {
 // Правильный итог: что должно получиться при любом решении
 export function expectedText(p, f, wd, ref = reference(p)) {
   const exp = wd.expect || f.expect || [0, 1];
+  if (isReq(p)) {
+    const made = n => p.recipients.filter(r => ref.delta[r.id]).map(r => `${r.name.toLowerCase()} ×${n * ref.delta[r.id]}`).join(', ');
+    const parts = exp.map(n => n === 0 ? 'заявка закрыта с отказом, записей нет' : (n > 1 ? `${n} заявки одобрены: ` : 'заявка одобрена: ') + made(n));
+    return (parts.length > 1 ? 'Либо ' + parts.join('; либо ') : parts[0][0].toUpperCase() + parts[0].slice(1)) + '. Нет открытых заявок, клиенту сообщили верный итог.';
+  }
   const gets = n => p.recipients.filter(r => ref.delta[r.id]).map(r => `${r.name} +${fmt(n * ref.delta[r.id])}`).join(', ');
   const parts = exp.map(n => n === 0 ? `${p.payer}: деньги на месте` : (n > 1 ? `${n} операции: ` : '') + gets(n));
   return (parts.length > 1 ? 'Либо ' + parts.join('; либо ') : parts[0]) + '. Ничего не заморожено, банк не платит из своих.';
@@ -498,9 +580,9 @@ export function testCases(p) {
       out.push({
         id: 'TC-' + String(i++).padStart(2, '0'),
         fault: f.title,
-        given: `${p.payer}: ${fmt(f.start)}. Операция ${fmt(p.amount)}.`,
+        given: isReq(p) ? `${p.payer} подаёт заявку.` : `${p.payer}: ${fmt(f.start)}. Операция ${fmt(p.amount)}.`,
         when: `${f.title}: ${wd.name.toLowerCase()}`,
-        decision: ev ? opsLabel(f.type, ev.ops) : f.noChoice ? '—' : 'не выбрано',
+        decision: ev ? opsLabel(f.type, ev.ops, p) : f.noChoice ? '—' : 'не выбрано',
         then: expectedText(p, f, wd, ref) + (screenMsg(p, f) ? ` Клиент видит: «${screenMsg(p, f)}»` : ''),
         now: r ? describeEnd(p, r.w) : '—',
         ok: r ? r.issues.length === 0 : null,
@@ -516,24 +598,27 @@ export function mermaid(p) {
   const ext = [...new Set(p.steps.filter(s => s.t === 'call').map(s => s.party))];
   ext.forEach((e, i) => L.push(`  participant E${i} as ${mm(e)}`));
   p.recipients.forEach((r, i) => L.push(`  participant R${i} as ${mm(r.name)}`));
-  L.push(`  P->>B: Операция ${mm(fmt(p.amount))}`);
+  const R = isReq(p);
+  L.push(R ? '  P->>B: Заявка' : `  P->>B: Операция ${mm(fmt(p.amount))}`);
   for (const s of p.steps) {
     const x = mm(fmt(amt(p, s)));
+    if (s.t === 'notify') L.push('  B-->>P: Уведомление');
     if (s.t === 'check') L.push(`  B->>B: Проверить остаток ${x}`);
     if (s.t === 'limit') L.push(`  B->>B: Проверить лимит возврата ${x}`);
-    if (s.t === 'hold') { L.push(`  B->>P: Заморозить ${x}`); const cf = p.decisions['crash:' + s.id]; if (cf && cf.ops && cf.ops.length) L.push(`  Note over B: Падение сервера → ${mm(opsLabel('crash', cf.ops.slice(0, 1)))}`); }
-    if (s.t === 'settle') L.push(`  B->>B: Списать ${x} окончательно`);
+    if (s.t === 'hold') { L.push(R ? '  B->>B: Сохранить заявку' : `  B->>P: Заморозить ${x}`); const cf = p.decisions['crash:' + s.id]; if (cf && cf.ops && cf.ops.length) L.push(`  Note over B: Падение сервера → ${mm(opsLabel('crash', cf.ops.slice(0, 1), p))}`); }
+    if (s.t === 'settle') L.push(R ? '  B->>B: Зафиксировать решение' : `  B->>B: Списать ${x} окончательно`);
     if (s.t === 'call') {
       const e = 'E' + ext.indexOf(s.party);
       if (s.eff === 'credit') {
         const ri = p.recipients.findIndex(r => r.id === s.to);
-        L.push(`  B->>${e}: Запрос на зачисление ${x}`, `  ${e}->>R${ri}: Зачислить ${x}`, `  ${e}-->>B: Ответ`);
+        if (R) L.push(`  B->>${e}: Создать ${mm(recName(p, s.to).toLowerCase())}`, `  ${e}->>R${ri}: Создано`, `  ${e}-->>B: Ответ`);
+        else L.push(`  B->>${e}: Запрос на зачисление ${x}`, `  ${e}->>R${ri}: Зачислить ${x}`, `  ${e}-->>B: Ответ`);
       } else L.push(`  B->>${e}: Запрос проверки`, `  ${e}-->>B: Одобрено`);
       const tf = p.decisions['timeout:' + s.id], df = p.decisions['decline:' + s.id];
-      if (tf && tf.ops && tf.ops.length) L.push(`  Note over B,${e}: Нет ответа → ${mm(opsLabel('timeout', tf.ops))}`);
-      if (df && df.ops && df.ops.length) L.push(`  Note over B,${e}: Ошибка → ${mm(opsLabel('decline', df.ops))}`);
+      if (tf && tf.ops && tf.ops.length) L.push(`  Note over B,${e}: Нет ответа → ${mm(opsLabel('timeout', tf.ops, p))}`);
+      if (df && df.ops && df.ops.length) L.push(`  Note over B,${e}: Ошибка → ${mm(opsLabel('decline', df.ops, p))}`);
       const cf = p.decisions['crash:' + s.id];
-      if (cf && cf.ops && cf.ops.length) L.push(`  Note over B: Падение сервера → ${mm(opsLabel('crash', cf.ops.slice(0, 1)))}`);
+      if (cf && cf.ops && cf.ops.length) L.push(`  Note over B: Падение сервера → ${mm(opsLabel('crash', cf.ops.slice(0, 1), p))}`);
     }
   }
   L.push('  B-->>P: Статус');
@@ -546,7 +631,7 @@ export function decisionLog(p) {
     const d = p.decisions[f.id] || {};
     return {
       fault: f.title, type: f.type, noChoice: !!f.noChoice,
-      decision: ev ? (f.noChoice ? '—' : opsLabel(f.type, ev.ops)) : 'не выбрано',
+      decision: ev ? (f.noChoice ? '—' : opsLabel(f.type, ev.ops, p)) : 'не выбрано',
       why: d.why || '',
       passed: ev ? ev.rs.length - ev.bad : 0, total: f.worlds.length, chosen: !!ev,
       issues: ev ? [...new Set(ev.rs.flatMap(r => r.issues))] : [],
@@ -555,8 +640,8 @@ export function decisionLog(p) {
   });
 }
 export function markdown(p) {
-  const st = p.steps.map((s, i) => `${i + 1}. ${BLOCKS[s.t]}${s.t === 'call' ? `: ${s.party} (${EFFECTS[s.eff]}${s.eff === 'credit' ? ' → ' + recName(p, s.to) : ''})` : ''}${s.pct !== 100 ? `, ${s.pct}%` : ''}`).join('\n');
-  let t = `# ${p.name}\n\nСумма: ${fmt(p.amount)}. Участники: ${p.payer} → ${p.bank} → ${p.recipients.map(r => r.name).join(', ')}\n\n## Шаги\n${st}\n\n## Решения по сбоям\n\n| Поломка | Решение | Почему | Проверка |\n|---|---|---|---|\n`;
+  const st = p.steps.map((s, i) => `${i + 1}. ${blocksOf(p)[s.t]}${s.t === 'call' ? `: ${s.party} (${effectsOf(p)[s.eff]}${s.eff === 'credit' ? ' → ' + recName(p, s.to) : ''})` : ''}${s.pct !== 100 ? `, ${s.pct}%` : ''}`).join('\n');
+  let t = `# ${p.name}\n\n${isReq(p) ? 'Процесс без денег (заявка).' : 'Сумма: ' + fmt(p.amount) + '.'} Участники: ${p.payer} → ${p.bank} → ${p.recipients.map(r => r.name).join(', ')}\n\n## Шаги\n${st}\n\n## Решения по сбоям\n\n| Поломка | Решение | Почему | Проверка |\n|---|---|---|---|\n`;
   for (const d of decisionLog(p)) t += `| ${d.fault} | ${d.decision} | ${d.why || '—'} | ${d.chosen ? `${d.passed} из ${d.total}` : '—'}${d.issues.length ? ': ' + d.issues.join('; ') : ''} |\n`;
   const mt = s => String(s).replace(/\|/g, '/');
   t += `\n## Что видит клиент\n\nОбщее требование: при любой ошибке клиент видит понятный текст и код обращения. Коды ответов, адреса сервисов и ответы бэкенда на экран не выводятся, они пишутся в лог.\n\n| Поломка | Текст на экране | Замечания |\n|---|---|---|\n`;
@@ -573,6 +658,12 @@ export const TEMPLATES = [
     recipients: [{ id: 'r1', name: 'Друг' }],
     steps: [{ id: 's1', t: 'check' }, { id: 's2', t: 'call', party: 'СМП', eff: 'approve' }, { id: 's3', t: 'hold' },
       { id: 's4', t: 'call', party: 'Банк друга', eff: 'credit', to: 'r1' }, { id: 's5', t: 'settle' }],
+  },
+  {
+    tpl: 'loan', kind: 'request', name: 'Заявка на кредит', payer: 'Клиент', bank: 'Банк', amount: 1,
+    recipients: [{ id: 'r1', name: 'Кредитный договор' }],
+    steps: [{ id: 's1', t: 'hold' }, { id: 's2', t: 'call', party: 'БКИ', eff: 'approve' }, { id: 's3', t: 'call', party: 'Скоринг', eff: 'approve' },
+      { id: 's4', t: 'call', party: 'АБС', eff: 'credit', to: 'r1' }, { id: 's5', t: 'settle' }, { id: 's6', t: 'notify' }],
   },
   {
     tpl: 'transfer', name: 'Перевод в другой банк', payer: 'Клиент', bank: 'Банк А', amount: 100000,

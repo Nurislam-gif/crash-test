@@ -96,13 +96,14 @@
 
 <section id="v-proc" hidden>
   <div class="panel">
+    <div class="kind" id="kind" role="group" aria-label="Тип процесса"><button data-kind="money">С деньгами</button><button data-kind="request">Без денег: заявка</button></div>
     <div class="grid">
-      <label class="f">Кто платит<input id="e_payer"></label>
-      <label class="f">Его банк<input id="e_bank"></label>
-      <label class="f">Сумма, ₸<input id="e_amount" inputmode="numeric"></label>
-      <label class="f">Это возврат: оплачено, ₸<input id="e_limit" inputmode="numeric" placeholder="не возврат"></label>
+      <label class="f"><span id="l_payer">Кто платит</span><input id="e_payer"></label>
+      <label class="f"><span id="l_bank">Его банк</span><input id="e_bank"></label>
+      <label class="f" id="w_amount">Сумма, ₸<input id="e_amount" inputmode="numeric"></label>
+      <label class="f" id="w_limit">Это возврат: оплачено, ₸<input id="e_limit" inputmode="numeric" placeholder="не возврат"></label>
     </div>
-    <h3 class="sec">Получатели</h3>
+    <h3 class="sec" id="l_recs">Получатели</h3>
     <div class="recs" id="recs"></div>
     <button class="btn" id="addRec" style="margin-top:8px">+ Получатель</button>
     <h3 class="sec">Шаги</h3>
@@ -121,7 +122,7 @@
     <div class="plate" aria-live="polite">
       <div class="caprow"><div class="cap" id="cap"></div><button class="btn" id="replay">▶ Ещё раз</button></div>
       <div class="lane" id="flow"></div>
-      <div class="key" aria-hidden="true"><span><i class="coin c"></i>у плательщика</span><span><i class="coin h"></i>заморожено</span><span><i class="coin r"></i>дошло</span><span><i class="coin x"></i>убыток</span></div>
+      <div class="key" id="key" aria-hidden="true"></div>
     </div>
   </div>
   <aside class="side">

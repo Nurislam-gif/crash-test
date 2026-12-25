@@ -70,7 +70,7 @@ function renderTop() {
   const steps = n => n + (n % 10 === 1 && n % 100 !== 11 ? ' шаг' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? ' шага' : ' шагов');
   $('tpls').innerHTML = `<button class="tpl blank" data-tpl="empty"><b>+ Пустой процесс</b><span>Начните с нуля и впишите свои шаги</span></button>
     <p class="tpl-h">Или возьмите готовый пример и измените под себя</p>
-    ${E.TEMPLATES.filter(t => t.tpl !== 'empty').map(t => `<button class="tpl" data-tpl="${t.tpl}"><small>Пример</small><b>${esc(t.name)}</b><span>${esc(t.payer)} → ${esc(t.recipients.map(r => r.name).join(', '))} · ${steps(t.steps.length)}</span></button>`).join('')}`;
+    ${E.TEMPLATES.filter(t => t.tpl !== 'empty').map(t => `<button class="tpl" data-tpl="${t.tpl}"><small>Пример${t.kind === 'request' ? ' · без денег' : ''}</small><b>${esc(t.name)}</b><span>${esc(t.payer)} → ${esc(t.recipients.map(r => r.name).join(', '))} · ${steps(t.steps.length)}</span></button>`).join('')}`;
   const c = $('confirm');
   c.hidden = !ui.confirm || ui.view === 'home';
   $('namebar').hidden = ui.view === 'home';
@@ -84,13 +84,20 @@ function renderTop() {
 function renderProc() {
   const p = cur;
   const setv = (id, v) => { const el = $(id); if (document.activeElement !== el) el.value = v; };
+  const R = E.isReq(p);
   setv('e_payer', p.payer); setv('e_bank', p.bank); setv('e_amount', p.amount); setv('e_limit', p.limit || '');
-  $('recs').innerHTML = p.recipients.map((r, i) => `<div class="row" data-r="${i}"><input data-k="name" value="${esc(r.name)}" aria-label="Получатель ${i + 1}" style="flex:1 1 200px">${p.recipients.length > 1 ? `<button class="ib" data-a="delRec" aria-label="Удалить получателя">✕</button>` : ''}</div>`).join('');
+  for (const b of $('kind').children) b.setAttribute('aria-pressed', b.dataset.kind === p.kind);
+  $('l_payer').textContent = R ? 'Кто подаёт заявку' : 'Кто платит';
+  $('l_bank').textContent = R ? 'Кто рассматривает' : 'Его банк';
+  $('w_amount').hidden = $('w_limit').hidden = R;
+  $('l_recs').textContent = R ? 'Что создаётся при одобрении' : 'Получатели';
+  $('addRec').textContent = R ? '+ Запись' : '+ Получатель';
+  $('recs').innerHTML = p.recipients.map((r, i) => `<div class="row" data-r="${i}"><input data-k="name" value="${esc(r.name)}" aria-label="${R ? 'Запись' : 'Получатель'} ${i + 1}" style="flex:1 1 200px">${p.recipients.length > 1 ? `<button class="ib" data-a="delRec" aria-label="Удалить">✕</button>` : ''}</div>`).join('');
   const recOpts = s => p.recipients.map(r => `<option value="${esc(r.id)}"${s.to === r.id ? ' selected' : ''}>→ ${esc(r.name)}</option>`).join('');
   $('steps').innerHTML = p.steps.map((s, i) => `<li><div class="st" data-i="${i}">
-    <select class="t" data-k="t" aria-label="Шаг ${i + 1}">${Object.entries(E.BLOCKS).map(([k, v]) => `<option value="${k}"${s.t === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
-    ${s.t === 'call' ? `<input data-k="party" value="${esc(s.party)}" aria-label="Кто отвечает"><select data-k="eff" aria-label="Что делает">${Object.entries(E.EFFECTS).map(([k, v]) => `<option value="${k}"${s.eff === k ? ' selected' : ''}>${v}</option>`).join('')}</select>${s.eff === 'credit' ? `<select data-k="to" aria-label="Кому">${recOpts(s)}</select>` : ''}` : ''}
-    ${s.t !== 'call' || s.eff === 'credit' ? `<input class="pct" data-k="pct" value="${s.pct}" inputmode="numeric" aria-label="Процент суммы">%` : ''}
+    <select class="t" data-k="t" aria-label="Шаг ${i + 1}">${Object.entries(E.blocksOf(p)).map(([k, v]) => `<option value="${k}"${s.t === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
+    ${s.t === 'call' ? `<input data-k="party" value="${esc(s.party)}" aria-label="Кто отвечает"><select data-k="eff" aria-label="Что делает">${Object.entries(E.effectsOf(p)).map(([k, v]) => `<option value="${k}"${s.eff === k ? ' selected' : ''}>${v}</option>`).join('')}</select>${s.eff === 'credit' ? `<select data-k="to" aria-label="Кому">${recOpts(s)}</select>` : ''}` : ''}
+    ${!R && s.t !== 'notify' && (s.t !== 'call' || s.eff === 'credit') ? `<input class="pct" data-k="pct" value="${s.pct}" inputmode="numeric" aria-label="Процент суммы">%` : ''}
     <button class="ib" data-a="up" aria-label="Выше">↑</button><button class="ib" data-a="down" aria-label="Ниже">↓</button><button class="ib" data-a="del" aria-label="Удалить шаг">✕</button></div></li>`).join('');
   $('faultsOn').innerHTML = E.allFaults(p).map(f => `<label class="chk"><input type="checkbox" data-fo="${esc(f.id)}"${p.off.includes(f.id) ? '' : ' checked'}>${esc(f.title)}</label>`).join('');
 }
@@ -114,17 +121,21 @@ function scene(st, i, total) {
   const seen = new Set(curRun.steps.slice(0, i + 1).map(x => hotOf(p, x.hot)));
   const hot = hotOf(p, st.hot);
   const node = (id, title, sub, chips, broken) => `<div class="node ${id === 'payer' || p.recipients.some(r => r.id === id) ? 'pp' : id === 'bank' ? 'bk' : 'ex'}${hot === id ? ' hot' : ''}${broken ? ' broken' : seen.has(id) || id === 'payer' ? ' on' : ''}"><div class="pin"><i></i></div><div><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="chips">${chips}</div></div>`;
+  const R = E.isReq(p), tok = (n, cls, t) => n > 0 ? Array.from({ length: Math.min(n, 3) }, () => `<span class="coin ${cls}">${t}</span>`).join('') : '';
+  $('key').innerHTML = R ? '<span><i class="coin h"></i>заявка открыта</span><span><i class="coin r"></i>запись создана</span><span><i class="coin c"></i>уведомление</span>'
+    : '<span><i class="coin c"></i>у плательщика</span><span><i class="coin h"></i>заморожено</span><span><i class="coin r"></i>дошло</span><span><i class="coin x"></i>убыток</span>';
   const rows = [
-    node('payer', p.payer, 'счёт плательщика', coins(st.bal.payer, 'c', 0)),
-    node('bank', p.bank, 'замораживает и списывает', coins(st.frozen, 'h', p.amount) + (st.loss ? `<span class="coin x">−${fmt(st.loss)} из своих</span>` : '')),
+    R ? node('payer', p.payer, 'подаёт заявку', tok(st.told, 'c', 'одобрено')) : node('payer', p.payer, 'счёт плательщика', coins(st.bal.payer, 'c', 0)),
+    R ? node('bank', p.bank, 'рассматривает заявку', tok(st.frozen, 'h', 'на рассмотрении')) : node('bank', p.bank, 'замораживает и списывает', coins(st.frozen, 'h', p.amount) + (st.loss ? `<span class="coin x">−${fmt(st.loss)} из своих</span>` : '')),
     ...parties.map(name => {
       const steps = p.steps.filter(s => s.t === 'call' && s.party === name);
       const t = steps.map(s => st.tags[s.id]).filter(Boolean).pop();
       const bad = t && BAD.test(t);
       if (t) seen.add('x:' + name);
-      return node('x:' + name, name, steps.some(s => s.eff === 'credit') ? 'внешняя система, зачисляет' : 'внешняя система, проверяет', t ? `<span class="tag ${bad ? 'bad' : 'ok'}">${esc(t)}</span>` : '', bad);
+      return node('x:' + name, name, 'внешняя система, ' + (steps.some(s => s.eff === 'credit') ? (R ? 'создаёт запись' : 'зачисляет') : 'проверяет'), t ? `<span class="tag ${bad ? 'bad' : 'ok'}">${esc(t)}</span>` : '', bad);
     }),
-    ...p.recipients.map(r => (st.bal[r.id] && seen.add(r.id), node(r.id, r.name, 'счёт получателя', coins(st.bal[r.id], 'r', ref.delta[r.id] > 0 ? ref.delta[r.id] : 0)))),
+    ...p.recipients.map(r => (st.bal[r.id] && seen.add(r.id), R ? node(r.id, r.name, 'создаётся при одобрении', tok(st.bal[r.id], 'r', 'создан') + (st.bal[r.id] > 3 ? `<span class="coin r">×${st.bal[r.id]}</span>` : ''))
+      : node(r.id, r.name, 'счёт получателя', coins(st.bal[r.id], 'r', ref.delta[r.id] > 0 ? ref.delta[r.id] : 0)))),
   ];
   $('flow').innerHTML = rows.join('');
   $('cap').innerHTML = `<span class="n">${i + 1}/${total}</span><span${st.stuck ? ' class="stuck"' : ''}>${esc(st.t)}${st.stuck ? ' · тупик' : ''}</span>`;
@@ -150,7 +161,7 @@ function renderScreen(f, ev) {
       <div class="phone" aria-hidden="true"><div class="ph-top"><span>9:41</span><i></i><span>●●●</span></div>
         <div class="ph-sheet"><b class="ph-ico ${tone(msg)}" id="phIco"></b><p id="phMsg">${esc(msg) || 'Здесь появится текст для клиента'}</p><span class="ph-btn">Понятно</span></div></div>
       <div class="scr-edit">
-        <textarea id="msg" rows="4" placeholder="Например: Перевод в обработке. Сообщим результат до конца дня. Код обращения: …">${esc(msg)}</textarea>
+        <textarea id="msg" rows="4" placeholder="${E.isReq(cur) ? 'Например: Заявка на рассмотрении. Сообщим решение до конца дня. Код обращения: …' : 'Например: Перевод в обработке. Сообщим результат до конца дня. Код обращения: …'}">${esc(msg)}</textarea>
         <button class="btn" id="sugg">Подставить безопасный текст</button>
       </div>
     </div>
@@ -179,15 +190,15 @@ function renderCrash(mode) {
   $('tabs').innerHTML = FS.map(x => { const e = E.evaluate(p, x, undefined, ref); return `<button class="tab" data-f="${esc(x.id)}" aria-pressed="${x.id === f.id}"><span class="dot ${!e ? '' : e.bad ? 'bad' : 'ok'}"></span>${esc(x.title)}<span class="st">${e ? (e.rs.length - e.bad) + '/' + e.rs.length : ''}</span></button>`; }).join('');
   $('q').textContent = f.q;
   const curOps = E.decisionOps(p, f);
-  $('opts').innerHTML = f.noChoice ? '' : E.PRESETS[f.type].map((ops, i) => `<button class="opt" data-pre="${i}" aria-pressed="${same(ops, curOps) && !(p.decisions[f.id] || {}).own}">${esc(E.opsLabel(f.type, ops))}</button>`).join('');
+  $('opts').innerHTML = f.noChoice ? '' : E.PRESETS[f.type].map((ops, i) => `<button class="opt" data-pre="${i}" aria-pressed="${same(ops, curOps) && !(p.decisions[f.id] || {}).own}">${esc(E.opsLabel(f.type, ops, p))}</button>`).join('');
   const single = ['double', 'funds', 'limit', 'crash'].includes(f.type);
   $('own').hidden = f.noChoice || single;
   if (!f.noChoice && !single) {
     const dd = p.decisions[f.id];
     $('chain').innerHTML = curOps && dd && dd.own
-      ? curOps.map(o => `<span class="op">${esc(E.OPS[f.type][o])}</span>`).join('→') + ' <button class="btn" id="chainClear">Сбросить</button>'
+      ? curOps.map(o => `<span class="op">${esc(E.opName(f.type, o, p))}</span>`).join('→') + ' <button class="btn" id="chainClear">Сбросить</button>'
       : '<span class="hint">Нажимайте по порядку:</span>';
-    $('opsAdd').innerHTML = Object.entries(E.OPS[f.type]).map(([k, v]) => `<button class="opt" data-add="${k}">+ ${esc(v)}</button>`).join('');
+    $('opsAdd').innerHTML = Object.keys(E.OPS[f.type]).map(k => `<button class="opt" data-add="${k}">+ ${esc(E.opName(f.type, k, p))}</button>`).join('');
   }
   const pre = f.noChoice ? null : E.run(p, f, null, f.worlds[0]);
   if (!ev) { curRun = pre; $('res').innerHTML = ''; }
@@ -196,7 +207,7 @@ function renderCrash(mode) {
     const d = p.decisions[f.id] || {};
     $('res').innerHTML = `<p class="verdict ${ev.bad ? 'bad' : 'ok'}">${verdictText(ev.bad, ev.rs.length)}</p>
       ${ev.rs.length > 1 ? `<div class="worlds">${ev.rs.map((x, i) => `<button class="w" data-w="${i}" aria-pressed="${i === wi}"><b class="${x.issues.length ? 'bad' : 'ok'}">${x.issues.length ? '✗' : '✓'}</b>${esc(x.wd.name)}</button>`).join('')}</div>` : ''}
-      <ul class="issues">${r.issues.length ? r.issues.map(x => `<li>${esc(x)}</li>`).join('') : '<li class="ok">Деньги там, где должны быть</li>'}</ul>
+      <ul class="issues">${r.issues.length ? r.issues.map(x => `<li>${esc(x)}</li>`).join('') : `<li class="ok">${E.isReq(p) ? 'Заявка закрыта верно, лишних записей нет' : 'Деньги там, где должны быть'}</li>`}</ul>
       ${f.noChoice ? '' : `<input class="why" id="why" placeholder="Почему так (для разработчиков)" value="${esc(d.why || '')}">`}`;
   }
   renderScreen(f, ev);
@@ -211,20 +222,22 @@ function seqSvg(p) {
   const ci = { P: 0, B: 1 }; ext.forEach((e, i) => ci['E' + e] = 2 + i); p.recipients.forEach((r, i) => ci['R' + r.id] = 2 + ext.length + i);
   const rows = [];
   const m = (a, b, t, dash) => rows.push({ a: ci[a], b: ci[b], t, dash });
-  m('P', 'B', 'Операция ' + fmt(p.amount));
+  const R = E.isReq(p);
+  m('P', 'B', R ? 'Заявка' : 'Операция ' + fmt(p.amount));
   for (const s of p.steps) {
     const x = fmt(Math.round(p.amount * s.pct / 100));
+    if (s.t === 'notify') m('B', 'P', 'Уведомление', 1);
     if (s.t === 'check') m('B', 'B', 'Проверить остаток ' + x);
     if (s.t === 'limit') m('B', 'B', 'Проверить лимит ' + x);
-    if (s.t === 'hold') { m('B', 'P', 'Заморозить ' + x); const cd = p.decisions['crash:' + s.id]; if (cd && cd.ops && cd.ops.length) rows.push({ note: 'Падение сервера → ' + E.opsLabel('crash', cd.ops.slice(0, 1)), a: ci.B, b: ci.B }); }
-    if (s.t === 'settle') m('B', 'B', 'Списать ' + x);
+    if (s.t === 'hold') { if (R) m('B', 'B', 'Сохранить заявку'); else m('B', 'P', 'Заморозить ' + x); const cd = p.decisions['crash:' + s.id]; if (cd && cd.ops && cd.ops.length) rows.push({ note: 'Падение сервера → ' + E.opsLabel('crash', cd.ops.slice(0, 1), p), a: ci.B, b: ci.B }); }
+    if (s.t === 'settle') m('B', 'B', R ? 'Зафиксировать решение' : 'Списать ' + x);
     if (s.t === 'call') {
       const e = 'E' + s.party;
-      if (s.eff === 'credit') { m('B', e, 'Зачислить ' + x); m(e, 'R' + s.to, 'Зачислено ' + x); m(e, 'B', 'Ответ', 1); }
+      if (s.eff === 'credit') { m('B', e, R ? 'Создать' : 'Зачислить ' + x); m(e, 'R' + s.to, R ? 'Создано' : 'Зачислено ' + x); m(e, 'B', 'Ответ', 1); }
       else { m('B', e, 'Проверка'); m(e, 'B', 'Одобрено', 1); }
       for (const [k, lab] of [['timeout:', 'Нет ответа'], ['decline:', 'Ошибка'], ['crash:', 'Падение сервера']]) {
         const d = p.decisions[k + s.id];
-        if (d && d.ops && d.ops.length) rows.push({ note: lab + ' → ' + E.opsLabel(k.slice(0, -1), k === 'crash:' ? d.ops.slice(0, 1) : d.ops), a: ci.B, b: ci[e] });
+        if (d && d.ops && d.ops.length) rows.push({ note: lab + ' → ' + E.opsLabel(k.slice(0, -1), k === 'crash:' ? d.ops.slice(0, 1) : d.ops, p), a: ci.B, b: ci[e] });
       }
     }
   }
@@ -342,8 +355,15 @@ $('v-proc').addEventListener('change', e => {
 });
 $('v-proc').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.kind && b.dataset.kind !== cur.kind) {
+    const R = b.dataset.kind === 'request';
+    cur.kind = b.dataset.kind; cur.decisions = {}; cur.off = [];
+    if (R) { cur.steps = cur.steps.filter(s => s.t !== 'check' && s.t !== 'limit'); cur.limit = 0; if (cur.payer === 'Плательщик') cur.payer = 'Клиент'; if (cur.bank === 'Его банк') cur.bank = 'Банк'; }
+    else cur.amount = 10000;
+    return changed(true);
+  }
   if (b.id === 'addStep') { const n = cur.steps.filter(x => x.t === 'call').length + 1; cur.steps.push({ id: E.newId('s'), t: 'call', party: n > 1 ? 'Внешняя система ' + n : 'Внешняя система', eff: 'approve' }); return changed(true); }
-  if (b.id === 'addRec') { cur.recipients.push({ id: E.newId('r'), name: 'Получатель ' + (cur.recipients.length + 1) }); return changed(true); }
+  if (b.id === 'addRec') { cur.recipients.push({ id: E.newId('r'), name: (E.isReq(cur) ? 'Запись ' : 'Получатель ') + (cur.recipients.length + 1) }); return changed(true); }
   const rr = b.closest('[data-r]');
   if (rr && b.dataset.a === 'delRec') { cur.recipients.splice(+rr.dataset.r, 1); return changed(true); }
   const row = b.closest('[data-i]'); if (!row) return;

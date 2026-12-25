@@ -188,3 +188,48 @@ test('экран клиента: ловит технические детали 
     assert.deepEqual(E.screenCheck(p, ff, e, E.suggestMsg(p, ff, e)).issues, [], ff.id);
   }
 });
+
+test('заявка на кредит: процесс без денег, свои поломки и проверки', () => {
+  const p = E.fromTemplate('loan');
+  assert.equal(p.kind, 'request');
+  const ids = E.faultsFor(p).map(f => f.id);
+  assert.deepEqual(ids, ['timeout:s2', 'decline:s2', 'timeout:s3', 'decline:s3', 'timeout:s4', 'decline:s4', 'crash:s1', 'crash:s4', 'double']);
+  const F = id => E.faultsFor(p).find(f => f.id === id);
+  const bad = (id, ops) => E.evaluate(p, F(id), ops).bad;
+  const iss = (id, ops) => [...new Set(E.evaluate(p, F(id), ops).rs.flatMap(r => r.issues))].join(' | ');
+  // АБС молчит: отказ клиенту опасен, договор мог быть создан
+  assert.equal(bad('timeout:s4', ['refund']), 2);
+  assert.match(iss('timeout:s4', ['refund']), /отказали, а кредитный договор создан/);
+  assert.equal(bad('timeout:s4', ['retry']), 3);
+  assert.match(iss('timeout:s4', ['retry']), /создано 2 вместо 1/);
+  assert.equal(bad('timeout:s4', ['inquire', 'recon']), 0);
+  // БКИ ответил ошибкой: пропустить нельзя
+  assert.match(iss('decline:s2', ['skip']), /Одобрено без проверки: БКИ/);
+  assert.equal(bad('decline:s2', ['refund']), 0);
+  // сбой после сохранения и после АБС дают разные ответы
+  assert.equal(bad('crash:s1', ['rollback']), 0);
+  assert.equal(bad('crash:s4', ['rollback']), 2);
+  assert.equal(bad('crash:s4', ['resumeIdem']), 0);
+  assert.equal(bad('double', ['idem']), 0);
+  assert.match(iss('double', ['both']), /уведомления вместо 1/);
+});
+
+test('заявка: уведомление до создания договора ловится', () => {
+  const q = E.fromTemplate('loan');
+  const n = q.steps.splice(5, 1)[0]; q.steps.splice(3, 0, n);
+  const p = E.normalize(q), f = E.faultsFor(p).find(x => x.id === 'timeout:s4');
+  const iss = E.evaluate(p, f, ['refund']).rs.flatMap(r => r.issues);
+  assert.ok(iss.some(x => /сообщили «заявка одобрена», а итог другой/.test(x)));
+  assert.equal(E.evaluate(p, f, ['inquire', 'recon']).bad, 2);
+});
+
+test('заявка: выход без денег', () => {
+  const p = E.fromTemplate('loan');
+  assert.doesNotMatch(E.markdown(p), /₸/);
+  assert.match(E.mermaid(p), /Создать кредитный договор/);
+  assert.equal(E.opsLabel('timeout', ['refund'], p), 'Закрыть заявку с отказом');
+  const f = E.faultsFor(p).find(x => x.id === 'timeout:s4');
+  const good = E.suggestMsg(p, f, E.evaluate(p, f, ['inquire', 'recon']));
+  assert.match(good, /Заявка на рассмотрении/);
+  assert.equal(E.screenCheck(p, f, E.evaluate(p, f, ['inquire', 'recon']), good).issues.length, 0);
+});

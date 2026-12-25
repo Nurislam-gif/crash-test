@@ -272,3 +272,9 @@ button.brand{background:none;border:0;padding:0;min-height:44px;color:inherit}
 .issues li.tip::before{background:var(--line)}
 .scr-bad{display:block;color:var(--bad);font-size:13px;margin-top:4px}
 @media(max-width:420px){.scr-row{grid-template-columns:minmax(0,1fr)}.phone{margin:0 auto}}
+
+/* тип процесса */
+.kind{display:inline-flex;background:var(--tile,#f5f5f7);border-radius:12px;padding:3px;margin-bottom:18px}
+.kind button{font:inherit;font-size:15px;border:0;background:transparent;color:var(--ink);padding:8px 16px;border-radius:9px;cursor:pointer}
+.kind button[aria-pressed="true"]{background:var(--panel);box-shadow:0 1px 3px #0000001f;font-weight:600}
+.f[hidden]{display:none}
