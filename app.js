@@ -67,7 +67,10 @@ function renderTop() {
   $('plist').innerHTML = list.map(p => `<option value="${esc(p.id)}"${p.id === cur.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
   if (document.activeElement !== $('pname')) $('pname').value = cur.name;
   $('tpls').hidden = !ui.tplOpen;
-  $('tpls').innerHTML = E.TEMPLATES.map(t => `<button class="tpl" data-tpl="${t.tpl}">${esc(t.name)}</button>`).join('');
+  const steps = n => n + (n % 10 === 1 && n % 100 !== 11 ? ' шаг' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? ' шага' : ' шагов');
+  $('tpls').innerHTML = `<button class="tpl blank" data-tpl="empty"><b>+ Пустой процесс</b><span>Начните с нуля и впишите свои шаги</span></button>
+    <p class="tpl-h">Или возьмите готовый пример и измените под себя</p>
+    ${E.TEMPLATES.filter(t => t.tpl !== 'empty').map(t => `<button class="tpl" data-tpl="${t.tpl}"><small>Пример</small><b>${esc(t.name)}</b><span>${esc(t.payer)} → ${esc(t.recipients.map(r => r.name).join(', '))} · ${steps(t.steps.length)}</span></button>`).join('')}`;
   const c = $('confirm');
   c.hidden = !ui.confirm || ui.view === 'home';
   $('namebar').hidden = ui.view === 'home';
