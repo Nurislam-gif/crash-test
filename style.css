@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;
+:root{color-scheme:light;
 --bg:light-dark(#ffffff,#000000);--tile:light-dark(#f5f5f7,#1c1c1e);--panel:light-dark(#ffffff,#1c1c1e);
 --ink:light-dark(#1d1d1f,#f5f5f7);--mut:light-dark(#6e6e73,#98989d);--line:light-dark(#d2d2d7,#38383a);--soft:light-dark(#e8e8ed,#2c2c2e);
 --acc:light-dark(#0071e3,#2997ff);--acc2:light-dark(#e8f1fc,#0a2540);
