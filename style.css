@@ -82,8 +82,8 @@ main{max-width:1240px;margin:0 auto;padding:40px max(4vw,16px) 72px}
 .coin.r{background:var(--ok2);color:var(--ok)}
 .coin.x{background:var(--bad);color:#fff}
 .tag{font-size:13px;font-weight:500;padding:3px 10px;border-radius:980px;background:var(--panel);color:var(--mut)}
-.tag.bad{color:var(--bad)}
-.tag.ok{color:var(--ok)}
+.tag.bad{color:var(--bad);background:var(--bad2)}
+.tag.ok{color:var(--ok);background:var(--ok2)}
 @keyframes pop{from{transform:translateY(-4px);opacity:0}to{transform:none;opacity:1}}
 .key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:16px;font-size:13px;color:var(--mut)}
 .key span{display:flex;align-items:center;gap:6px}

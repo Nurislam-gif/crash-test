@@ -93,6 +93,10 @@ function renderProc() {
 }
 
 /* ---------- Раздел «Краш-тест» ---------- */
+// «из 1 случая», «из 4 случаев»; «все 2 случая», «все 5 случаев»
+const ofCases = n => (n % 10 === 1 && n % 100 !== 11 ? 'случая' : 'случаев');
+const allCases = n => (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'случая' : 'случаев');
+const verdictText = (bad, n) => bad ? (n === 1 ? 'Сломалось' : `Сломалось в ${bad} из ${n} ${ofCases(n)}`) : (n === 1 ? 'Выдержало' : `Выдержало все ${n} ${allCases(n)}`);
 let timer = null, curRun = null, ref = null;
 function coins(v, cls, unit) {
   if (!v) return '';
@@ -155,7 +159,7 @@ function renderCrash(mode) {
   else {
     const wi = Math.min(ui.ws[f.id] ?? 0, ev.rs.length - 1), r = ev.rs[wi]; curRun = r.w;
     const d = p.decisions[f.id] || {};
-    $('res').innerHTML = `<p class="verdict ${ev.bad ? 'bad' : 'ok'}">${ev.bad ? `Сломалось в ${ev.bad} из ${ev.rs.length} случаев` : `Выдержало все ${ev.rs.length} случая`}</p>
+    $('res').innerHTML = `<p class="verdict ${ev.bad ? 'bad' : 'ok'}">${verdictText(ev.bad, ev.rs.length)}}</p>
       ${ev.rs.length > 1 ? `<div class="worlds">${ev.rs.map((x, i) => `<button class="w" data-w="${i}" aria-pressed="${i === wi}"><b class="${x.issues.length ? 'bad' : 'ok'}">${x.issues.length ? '✗' : '✓'}</b>${esc(x.wd.name)}</button>`).join('')}</div>` : ''}
       <ul class="issues">${r.issues.length ? r.issues.map(x => `<li>${esc(x)}</li>`).join('') : '<li class="ok">Деньги там, где должны быть</li>'}</ul>
       ${f.noChoice ? '' : `<input class="why" id="why" placeholder="Почему так (для разработчиков)" value="${esc(d.why || '')}">`}`;
