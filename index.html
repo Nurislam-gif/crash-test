@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" class="skin-graphite">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -9,8 +9,17 @@
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
+<div class="deco" aria-hidden="true">
+  <div class="obj coin3d"><div class="spin"><i class="face front">₸</i><i class="face back">₸</i><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div></div>
+  <div class="obj cube3d"><div class="spin"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+  <div class="obj orb"></div>
+  <div class="obj ring3d"><div class="spin"></div></div>
+  <div class="obj shard sh-a"></div>
+  <div class="obj shard sh-b"></div>
+  <div class="obj orb small"></div>
+</div>
 <header class="bar">
-  <button class="brand" id="home" aria-label="Главный экран"><svg width="30" height="18" viewBox="0 0 30 18" aria-hidden="true"><path d="M4 14C10 14 9 4 15 4s6 10 11 10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="4" cy="14" r="3.4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="26" cy="14" r="3.4" fill="#0071e3"/></svg>Краш-тест</button>
+  <button class="brand" id="home" aria-label="Главный экран"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><g transform="rotate(-38 14 14)"><rect x="6" y="3" width="16" height="7" rx="1.6" fill="currentColor"/><rect x="12.4" y="10" width="3.2" height="13" rx="1.4" fill="currentColor"/></g><path d="M3 25h7l2-3 2 4 2-3h9" fill="none" stroke="#e0242f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Краш-тест</button>
   <select id="plist" aria-label="Мои процессы"></select>
   <button class="btn" id="new">+ Новый</button>
   <div class="views" role="group" aria-label="Раздел">
@@ -21,7 +30,17 @@
 <div id="tpls" class="tpls" hidden></div>
 <section id="v-home" class="home" hidden>
   <div class="hero">
-    <h1>Сломайте платёж раньше, чем его сломает прод.</h1>
+    <svg class="smash" viewBox="0 0 560 170" aria-hidden="true">
+      <g class="rail">
+        <g class="half l"><line x1="24" y1="104" x2="276" y2="104"/><circle cx="60" cy="104" r="9"/><circle cx="180" cy="104" r="9"/></g>
+        <g class="half r"><line x1="284" y1="104" x2="536" y2="104"/><circle cx="380" cy="104" r="9"/><circle cx="500" cy="104" r="9" class="end"/></g>
+      </g>
+      <g class="crack" transform="translate(280 104) scale(1.7) translate(-280 -104)"><path d="M280 104l-10 12 7 11-12 15 4 10"/><path d="M280 104l11 9-5 12 12 10"/><path d="M280 104l-16 -4 -12 6"/></g>
+      <g class="shards"><path class="s1" d="M278 98l-7-6 2 8z"/><path class="s2" d="M284 98l8-7-1 9z"/><path class="s3" d="M276 108l-9 5 8 1z"/><path class="s4" d="M286 109l8 6-9-1z"/></g>
+      <circle class="flash" cx="280" cy="104" r="6"/>
+      <g class="hammer"><rect x="248" y="72" width="64" height="26" rx="5" class="head"/><rect x="274" y="16" width="12" height="58" rx="5" class="handle"/></g>
+    </svg>
+    <h1>Сломайте платёж раньше, <em>чем его сломает прод.</em></h1>
     <p class="lead">Соберите денежный процесс из шагов. Краш-тест сам найдёт, где деньги застрянут, уйдут дважды или пропадут, и проверит ваше решение во всех вариантах событий.</p>
     <div class="cta"><button class="btn pri big" data-tour>Попробовать на примере</button><button class="btn big" data-create>Создать свой процесс</button></div>
     <p class="hint">Без ИИ: всё считает код прямо в браузере.</p>

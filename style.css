@@ -5,7 +5,7 @@
 --bad:light-dark(#d70015,#ff453a);--bad2:light-dark(#fff0f0,#3a1212);
 --ok:light-dark(#248a3d,#30d158);--ok2:light-dark(#eaf6ed,#0f2e17);
 --hold:light-dark(#b25000,#ff9f0a);--hold2:light-dark(#fff4e5,#33230a)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.01em;-webkit-font-smoothing:antialiased;overflow-x:clip}
@@ -278,3 +278,131 @@ button.brand{background:none;border:0;padding:0;min-height:44px;color:inherit}
 .kind button{font:inherit;font-size:15px;border:0;background:transparent;color:var(--ink);padding:8px 16px;border-radius:9px;cursor:pointer}
 .kind button[aria-pressed="true"]{background:var(--panel);box-shadow:0 1px 3px #0000001f;font-weight:600}
 .f[hidden]{display:none}
+
+/* фон: мягкие цветные пятна вместо плоского белого */
+body{background:#f5f5f7}
+body::before{content:"";position:fixed;inset:-20vh -10vw auto;height:110vh;z-index:-1;pointer-events:none;
+  background:
+    radial-gradient(42vw 34vw at 14% 8%,#cfe3ff 0,transparent 70%),
+    radial-gradient(36vw 30vw at 88% 4%,#d7f5e1 0,transparent 70%),
+    radial-gradient(30vw 24vw at 70% 46%,#ffe1dc 0,transparent 72%),
+    radial-gradient(28vw 22vw at 22% 58%,#fff0d6 0,transparent 72%);
+  filter:saturate(115%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;
+  background-image:radial-gradient(#00000014 1px,transparent 1.2px);background-size:22px 22px;
+  -webkit-mask-image:linear-gradient(#000,transparent 70%);mask-image:linear-gradient(#000,transparent 70%)}
+.bar{background:#ffffffb8}
+.hero h1 .accent,.hero h1 em{font-style:normal;background:linear-gradient(90deg,#0071e3,#30b46c 55%,#e0484f);-webkit-background-clip:text;background-clip:text;color:transparent}
+.demo,.plate,.panel{background:#fffffff2;box-shadow:0 1px 2px #0000000d,0 18px 50px -18px #1d1d1f33;border:1px solid #ffffff}
+.panel{border-radius:22px;padding:28px 32px}
+@media(max-width:820px){.panel{padding:20px 16px;border-radius:18px}}
+.d-row{background:#f5f5f7}
+.d-st b{background:#fff}
+.tab{background:#ffffffcc}
+
+/* молоток и трещина на главном экране */
+.smash{display:block;width:min(560px,92vw);height:auto;margin:0 auto 6px;overflow:visible}
+.smash line{stroke:#1d1d1f;stroke-width:6;stroke-linecap:round}
+.smash circle{fill:#fff;stroke:#1d1d1f;stroke-width:5}
+.smash circle.end{stroke:#c7c7cc}
+.smash .crack path{fill:none;stroke:#e0242f;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:80;stroke-dashoffset:80;animation:crack 4.2s infinite}
+.smash .shards path{fill:#e0242f;opacity:0;animation:shard 4.2s infinite}
+.smash .flash{fill:none;stroke:#e0242f;stroke-width:3;opacity:0;transform-box:fill-box;transform-origin:center;animation:flash 4.2s infinite}
+.smash .hammer{transform-box:fill-box;transform-origin:50% 0;animation:swing 4.2s infinite cubic-bezier(.5,0,.75,0)}
+.smash .head{fill:#1d1d1f}.smash .handle{fill:#8e5a2b}
+.smash .half{transform-box:fill-box;animation:dropL 4.2s infinite}
+.smash .half.l{transform-origin:0 50%}.smash .half.r{transform-origin:100% 50%;animation-name:dropR}
+@keyframes swing{0%{transform:rotate(55deg)}34%{transform:rotate(55deg)}46%{transform:rotate(0)}50%{transform:rotate(-4deg)}60%{transform:rotate(14deg)}90%{transform:rotate(14deg)}100%{transform:rotate(55deg)}}
+@keyframes crack{0%,45%{stroke-dashoffset:80}60%,90%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
+@keyframes flash{0%,45%{opacity:0;transform:scale(.4)}47%{opacity:1;transform:scale(1)}62%{opacity:0;transform:scale(4)}100%{opacity:0}}
+@keyframes shard{0%,45%{opacity:0;transform:none}48%{opacity:1}70%{opacity:1}90%{opacity:0}100%{opacity:0}}
+.smash .s1{animation-name:sh1}.smash .s2{animation-name:sh2}.smash .s3{animation-name:sh3}.smash .s4{animation-name:sh4}
+@keyframes sh1{0%,45%{opacity:0;transform:none}48%{opacity:1}75%{opacity:1;transform:translate(-26px,-30px) rotate(-60deg)}90%,100%{opacity:0;transform:translate(-30px,-24px) rotate(-80deg)}}
+@keyframes sh2{0%,45%{opacity:0;transform:none}48%{opacity:1}75%{opacity:1;transform:translate(30px,-26px) rotate(70deg)}90%,100%{opacity:0;transform:translate(34px,-20px) rotate(90deg)}}
+@keyframes sh3{0%,45%{opacity:0;transform:none}48%{opacity:1}75%{opacity:1;transform:translate(-34px,14px) rotate(-40deg)}90%,100%{opacity:0;transform:translate(-38px,22px)}}
+@keyframes sh4{0%,45%{opacity:0;transform:none}48%{opacity:1}75%{opacity:1;transform:translate(32px,18px) rotate(50deg)}90%,100%{opacity:0;transform:translate(36px,26px)}}
+@keyframes dropL{0%,46%{transform:none}56%,90%{transform:rotate(1.4deg) translateY(2px)}100%{transform:none}}
+@keyframes dropR{0%,46%{transform:none}56%,90%{transform:rotate(-3deg) translateY(5px)}100%{transform:none}}
+@media(prefers-reduced-motion:reduce){.smash *{animation:none!important}.smash .crack path{stroke-dashoffset:0}.smash .hammer{transform:rotate(14deg)}.smash .half.r{transform:rotate(-3deg) translateY(5px)}}
+
+/* ===== Тема «графит»: тёмно-серый, не чёрный ===== */
+html.skin-graphite,html.skin-graphite[data-theme]{color-scheme:dark;
+  --bg:#17191e;--tile:#22252c;--panel:#262a32;--ink:#eef0f4;--mut:#9aa1ad;--line:#353a44;--soft:#2c3039;
+  --acc:#4c9dff;--acc2:#16263d;--bad:#ff5a52;--bad2:#3a1d1f;--ok:#3ddc84;--ok2:#14301f;--hold:#ffae3d;--hold2:#3a2a12}
+.skin-graphite body{background:#17191e}
+.skin-graphite body::before{background:
+    radial-gradient(44vw 34vw at 12% 4%,#1f4fa833 0,transparent 70%),
+    radial-gradient(36vw 30vw at 90% 0%,#1d7a4a2b 0,transparent 70%),
+    radial-gradient(32vw 26vw at 72% 48%,#c0303a2e 0,transparent 72%),
+    radial-gradient(28vw 22vw at 20% 62%,#b8771a22 0,transparent 72%);filter:none}
+.skin-graphite body::after{background-image:radial-gradient(#ffffff12 1px,transparent 1.2px)}
+.skin-graphite .bar{background:#17191ecc;border-bottom-color:#2a2e36}
+.skin-graphite .demo,.skin-graphite .plate,.skin-graphite .panel{background:#1f2228e6;border:1px solid #2f343d;box-shadow:0 1px 0 #ffffff0a inset,0 24px 60px -24px #000000aa}
+.skin-graphite .d-row{background:#2a2e36}
+.skin-graphite .d-st b{background:#1f2228}
+.skin-graphite .tab{background:#262a32}
+.skin-graphite .tab[aria-pressed="true"]{background:var(--ink);color:#17191e}
+.skin-graphite .smash line{stroke:#e6e8ec}
+.skin-graphite .smash circle{fill:#17191e;stroke:#e6e8ec}
+.skin-graphite .smash circle.end{stroke:#4a505b}
+.skin-graphite .smash .head{fill:#c9ced8}.skin-graphite .smash .handle{fill:#b07a45}
+.skin-graphite .smash .crack path,.skin-graphite .smash .flash{stroke:#ff5a52}.skin-graphite .smash .shards path{fill:#ff5a52}
+.skin-graphite .hero h1 em{background-image:linear-gradient(90deg,#4c9dff,#3ddc84 55%,#ff5a52)}
+.skin-graphite .phone{box-shadow:0 0 0 1px #ffffff26,0 10px 30px #00000066}
+.skin-graphite .kind button[aria-pressed="true"]{background:#353a44;box-shadow:none}
+.skin-graphite .btn.pri{color:#0b1220}
+.skin-graphite input,.skin-graphite select,.skin-graphite textarea{background:#1c1f25;border-color:#353a44}
+.skin-graphite .pname{background:transparent;border:0}
+.skin-graphite .pname:hover,.skin-graphite .pname:focus{background:var(--tile)}
+
+/* ===== 3D-объекты на фоне ===== */
+.deco{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;perspective:900px;transition:opacity .6s}
+body:not([data-view=home]) .deco{opacity:.35}
+.obj{position:absolute;transform-style:preserve-3d;animation:float 14s ease-in-out infinite}
+.spin{position:absolute;inset:0;transform-style:preserve-3d}
+@keyframes float{0%,100%{translate:0 0}50%{translate:0 -26px}}
+
+/* монета ₸: два диска и ребро из полосок */
+.coin3d{width:120px;height:120px;left:7%;top:30%;animation-duration:12s}
+.coin3d .spin{animation:spinY 9s linear infinite}
+.coin3d .face{position:absolute;inset:0;border-radius:50%;display:grid;place-items:center;font:700 54px/1 -apple-system,"SF Pro Display",sans-serif;font-style:normal;color:#7a4f10;
+  background:radial-gradient(circle at 34% 30%,#ffe7a3,#f2b33d 45%,#b9741a 80%);box-shadow:inset 0 0 0 7px #d99528,inset 0 0 0 9px #ffd47a66;backface-visibility:hidden}
+.coin3d .front{transform:translateZ(7px)}.coin3d .back{transform:rotateY(180deg) translateZ(7px)}
+.coin3d b{position:absolute;inset:0;border-radius:50%;background:#a5641a;box-shadow:inset 0 0 0 3px #7d4a10}
+.coin3d b:nth-of-type(1){transform:translateZ(-6px)}.coin3d b:nth-of-type(2){transform:translateZ(-4.3px)}.coin3d b:nth-of-type(3){transform:translateZ(-2.6px)}.coin3d b:nth-of-type(4){transform:translateZ(-.9px)}
+.coin3d b:nth-of-type(5){transform:translateZ(.9px)}.coin3d b:nth-of-type(6){transform:translateZ(2.6px)}.coin3d b:nth-of-type(7){transform:translateZ(4.3px)}.coin3d b:nth-of-type(8){transform:translateZ(6px)}
+@keyframes spinY{to{transform:rotateY(360deg)}}
+
+/* стеклянный куб */
+.cube3d{width:90px;height:90px;right:9%;top:22%;animation-duration:16s}
+.cube3d .spin{animation:spinXYZ 22s linear infinite}
+.cube3d i{position:absolute;inset:0;border:1.5px solid #8fb8ff88;background:linear-gradient(135deg,#4c9dff33,#4c9dff0a);border-radius:10px;backdrop-filter:blur(2px)}
+.cube3d i:nth-child(1){transform:translateZ(45px)}.cube3d i:nth-child(2){transform:rotateY(180deg) translateZ(45px)}.cube3d i:nth-child(3){transform:rotateY(90deg) translateZ(45px)}
+.cube3d i:nth-child(4){transform:rotateY(-90deg) translateZ(45px)}.cube3d i:nth-child(5){transform:rotateX(90deg) translateZ(45px)}.cube3d i:nth-child(6){transform:rotateX(-90deg) translateZ(45px)}
+@keyframes spinXYZ{from{transform:rotateX(-20deg) rotateY(0) rotateZ(10deg)}to{transform:rotateX(340deg) rotateY(360deg) rotateZ(370deg)}}
+
+/* глянцевые шары */
+.orb{width:150px;height:150px;border-radius:50%;right:5%;top:62%;background:radial-gradient(circle at 32% 28%,#ffb3ad,#ff5a52 38%,#8f1d1a 78%,#4a0e0d);box-shadow:0 30px 60px -20px #ff5a5255;animation-duration:18s}
+.orb.small{width:56px;height:56px;left:28%;right:auto;top:12%;background:radial-gradient(circle at 32% 28%,#b9f5d0,#3ddc84 40%,#13693a 80%);box-shadow:0 16px 30px -12px #3ddc8455;animation-duration:11s;filter:blur(.6px)}
+
+/* кольцо */
+.ring3d{width:130px;height:130px;left:14%;top:74%;animation-duration:15s}
+.ring3d .spin{border-radius:50%;border:14px solid transparent;background:linear-gradient(#0000,#0000) padding-box,conic-gradient(from 0deg,#4c9dff,#9b7dff,#4c9dff,#2b5fb8,#4c9dff) border-box;
+  -webkit-mask:radial-gradient(circle,#0000 50px,#000 51px);mask:radial-gradient(circle,#0000 50px,#000 51px);animation:tilt 10s ease-in-out infinite}
+@keyframes tilt{0%,100%{transform:rotateX(62deg) rotateY(-14deg)}50%{transform:rotateX(48deg) rotateY(20deg)}}
+
+/* осколки стекла */
+.shard{width:70px;height:90px;background:linear-gradient(160deg,#ffffff40,#ffffff08);border:1px solid #ffffff30;clip-path:polygon(10% 0,100% 30%,70% 100%,0 72%);animation:float 13s ease-in-out infinite,shardSpin 20s linear infinite}
+.sh-a{left:42%;top:84%}.sh-b{width:44px;height:58px;right:30%;top:8%;animation-duration:10s,26s}
+@keyframes shardSpin{to{rotate:1 1 0 360deg}}
+
+@media(max-width:820px){.deco{opacity:.5}body:not([data-view=home]) .deco{opacity:.25}.coin3d{left:-40px;top:62%;scale:.6}.cube3d{right:-10px;top:14%;scale:.7}.orb{right:-40px;top:78%;scale:.7}.ring3d,.sh-a{display:none}}
+@media(prefers-reduced-motion:reduce){.deco *{animation:none!important}.coin3d .spin{transform:rotateY(-28deg)}.cube3d .spin{transform:rotateX(-24deg) rotateY(38deg)}.ring3d .spin{transform:rotateX(60deg)}}
+
+/* ===== Сдержанно: только монета и куб, еле заметные ===== */
+.orb,.ring3d,.shard{display:none}
+.deco{opacity:.22}
+body:not([data-view=home]) .deco{opacity:.1}
+.coin3d,.cube3d{filter:blur(1.2px)}
+.skin-graphite body::before{opacity:.45}
+@media(max-width:820px){.deco{opacity:.15}body:not([data-view=home]) .deco{opacity:.06}}

@@ -78,6 +78,7 @@ function renderTop() {
   c.innerHTML = `<div class="row"><b>Удалить «${esc(cur.name)}»?</b><button class="btn dng" id="delYes">Удалить</button><button class="btn" id="delNo">Нет</button></div>`;
   for (const b of document.querySelectorAll('.views button')) b.setAttribute('aria-pressed', b.dataset.v === ui.view);
   for (const v of ['home', 'proc', 'crash', 'out']) $('v-' + v).hidden = ui.view !== v;
+  document.body.dataset.view = ui.view;
 }
 
 /* ---------- Раздел «Процесс» ---------- */
