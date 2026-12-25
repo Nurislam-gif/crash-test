@@ -115,7 +115,7 @@ function scene(st, i, total) {
   const hot = hotOf(p, st.hot);
   const node = (id, title, sub, chips, broken) => `<div class="node ${id === 'payer' || p.recipients.some(r => r.id === id) ? 'pp' : id === 'bank' ? 'bk' : 'ex'}${hot === id ? ' hot' : ''}${broken ? ' broken' : seen.has(id) || id === 'payer' ? ' on' : ''}"><div class="pin"><i></i></div><div><b>${esc(title)}</b><small>${esc(sub)}</small></div><div class="chips">${chips}</div></div>`;
   const rows = [
-    node('payer', p.payer, 'счёт плательщика', coins(st.bal.payer, 'c', p.amount)),
+    node('payer', p.payer, 'счёт плательщика', coins(st.bal.payer, 'c', 0)),
     node('bank', p.bank, 'замораживает и списывает', coins(st.frozen, 'h', p.amount) + (st.loss ? `<span class="coin x">−${fmt(st.loss)} из своих</span>` : '')),
     ...parties.map(name => {
       const steps = p.steps.filter(s => s.t === 'call' && s.party === name);
@@ -137,18 +137,50 @@ function play(from) {
   if (reduce) return;
   timer = setInterval(() => { i++; if (i >= st.length) { clearInterval(timer); return; } scene(st[i], i, st.length); }, 850);
 }
+// экран клиента при этой поломке
+const tone = t => /не удалось|ошибк|отклон|отказ|недостаточно|\b[45]\d\d\b|error/i.test(t) ? 'bad' : /обработк|ожида|сообщим/i.test(t) ? 'wait' : t ? 'ok' : 'none';
+function screenIssues(f, ev, msg) {
+  const c = E.screenCheck(cur, f, ev, msg);
+  return (c.issues.length ? c.issues.map(x => `<li>${esc(x)}</li>`).join('') : '<li class="ok">Текст понятный и без технических деталей</li>') + c.hints.map(x => `<li class="tip">${esc(x)}</li>`).join('');
+}
+function renderScreen(f, ev) {
+  const msg = (cur.decisions[f.id] || {}).msg || '';
+  $('screen').innerHTML = `<h3>Что увидит клиент</h3>
+    <div class="scr-row">
+      <div class="phone" aria-hidden="true"><div class="ph-top"><span>9:41</span><i></i><span>●●●</span></div>
+        <div class="ph-sheet"><b class="ph-ico ${tone(msg)}" id="phIco"></b><p id="phMsg">${esc(msg) || 'Здесь появится текст для клиента'}</p><span class="ph-btn">Понятно</span></div></div>
+      <div class="scr-edit">
+        <textarea id="msg" rows="4" placeholder="Например: Перевод в обработке. Сообщим результат до конца дня. Код обращения: …">${esc(msg)}</textarea>
+        <button class="btn" id="sugg">Подставить безопасный текст</button>
+      </div>
+    </div>
+    <ul class="issues" id="scrIss">${screenIssues(f, ev, msg)}</ul>`;
+}
+function setMsg(f, text) {
+  cur.decisions[f.id] = { ...(cur.decisions[f.id] || {}), msg: text };
+  persist(cur);
+  const ev = E.evaluate(cur, f, undefined, ref);
+  $('phMsg').textContent = text || 'Здесь появится текст для клиента';
+  $('phIco').className = 'ph-ico ' + tone(text);
+  $('scrIss').innerHTML = screenIssues(f, ev, text);
+}
+$('screen').addEventListener('input', e => { if (e.target.id !== 'msg') return; const f = curFault(); if (f) setMsg(f, e.target.value); });
+$('screen').addEventListener('click', e => {
+  if (e.target.id !== 'sugg') return; const f = curFault(); if (!f) return;
+  const t = E.suggestMsg(cur, f, E.evaluate(cur, f, undefined, ref)); $('msg').value = t; setMsg(f, t);
+});
 const same = (a, b) => a && b && a.length === b.length && a.every((x, i) => x === b[i]);
 function renderCrash(mode) {
   const p = cur, FS = E.faultsFor(p);
   ref = E.reference(p);
-  if (!FS.length) { $('tabs').innerHTML = ''; $('flow').innerHTML = ''; $('q').textContent = 'Все поломки выключены'; $('opts').innerHTML = ''; $('res').innerHTML = ''; $('own').hidden = true; return; }
+  if (!FS.length) { $('screen').innerHTML = ''; $('tabs').innerHTML = ''; $('flow').innerHTML = ''; $('q').textContent = 'Все поломки выключены'; $('opts').innerHTML = ''; $('res').innerHTML = ''; $('own').hidden = true; return; }
   let f = FS.find(x => x.id === ui.f[p.id]) || FS[0]; ui.f[p.id] = f.id;
   const ev = E.evaluate(p, f, undefined, ref);
   $('tabs').innerHTML = FS.map(x => { const e = E.evaluate(p, x, undefined, ref); return `<button class="tab" data-f="${esc(x.id)}" aria-pressed="${x.id === f.id}"><span class="dot ${!e ? '' : e.bad ? 'bad' : 'ok'}"></span>${esc(x.title)}<span class="st">${e ? (e.rs.length - e.bad) + '/' + e.rs.length : ''}</span></button>`; }).join('');
   $('q').textContent = f.q;
   const curOps = E.decisionOps(p, f);
   $('opts').innerHTML = f.noChoice ? '' : E.PRESETS[f.type].map((ops, i) => `<button class="opt" data-pre="${i}" aria-pressed="${same(ops, curOps) && !(p.decisions[f.id] || {}).own}">${esc(E.opsLabel(f.type, ops))}</button>`).join('');
-  const single = ['double', 'funds', 'limit'].includes(f.type);
+  const single = ['double', 'funds', 'limit', 'crash'].includes(f.type);
   $('own').hidden = f.noChoice || single;
   if (!f.noChoice && !single) {
     const dd = p.decisions[f.id];
@@ -162,11 +194,12 @@ function renderCrash(mode) {
   else {
     const wi = Math.min(ui.ws[f.id] ?? 0, ev.rs.length - 1), r = ev.rs[wi]; curRun = r.w;
     const d = p.decisions[f.id] || {};
-    $('res').innerHTML = `<p class="verdict ${ev.bad ? 'bad' : 'ok'}">${verdictText(ev.bad, ev.rs.length)}}</p>
+    $('res').innerHTML = `<p class="verdict ${ev.bad ? 'bad' : 'ok'}">${verdictText(ev.bad, ev.rs.length)}</p>
       ${ev.rs.length > 1 ? `<div class="worlds">${ev.rs.map((x, i) => `<button class="w" data-w="${i}" aria-pressed="${i === wi}"><b class="${x.issues.length ? 'bad' : 'ok'}">${x.issues.length ? '✗' : '✓'}</b>${esc(x.wd.name)}</button>`).join('')}</div>` : ''}
       <ul class="issues">${r.issues.length ? r.issues.map(x => `<li>${esc(x)}</li>`).join('') : '<li class="ok">Деньги там, где должны быть</li>'}</ul>
       ${f.noChoice ? '' : `<input class="why" id="why" placeholder="Почему так (для разработчиков)" value="${esc(d.why || '')}">`}`;
   }
+  renderScreen(f, ev);
   if (mode === 'still') scene(curRun.steps.at(-1), curRun.steps.length - 1, curRun.steps.length);
   else play(ev && pre && mode === 'decide' ? pre.steps.length - 1 : 0);
 }
@@ -183,15 +216,15 @@ function seqSvg(p) {
     const x = fmt(Math.round(p.amount * s.pct / 100));
     if (s.t === 'check') m('B', 'B', 'Проверить остаток ' + x);
     if (s.t === 'limit') m('B', 'B', 'Проверить лимит ' + x);
-    if (s.t === 'hold') m('B', 'P', 'Заморозить ' + x);
+    if (s.t === 'hold') { m('B', 'P', 'Заморозить ' + x); const cd = p.decisions['crash:' + s.id]; if (cd && cd.ops && cd.ops.length) rows.push({ note: 'Падение сервера → ' + E.opsLabel('crash', cd.ops.slice(0, 1)), a: ci.B, b: ci.B }); }
     if (s.t === 'settle') m('B', 'B', 'Списать ' + x);
     if (s.t === 'call') {
       const e = 'E' + s.party;
       if (s.eff === 'credit') { m('B', e, 'Зачислить ' + x); m(e, 'R' + s.to, 'Зачислено ' + x); m(e, 'B', 'Ответ', 1); }
       else { m('B', e, 'Проверка'); m(e, 'B', 'Одобрено', 1); }
-      for (const [k, lab] of [['timeout:', 'Нет ответа'], ['decline:', 'Ошибка']]) {
+      for (const [k, lab] of [['timeout:', 'Нет ответа'], ['decline:', 'Ошибка'], ['crash:', 'Падение сервера']]) {
         const d = p.decisions[k + s.id];
-        if (d && d.ops && d.ops.length) rows.push({ note: lab + ' → ' + E.opsLabel(k === 'timeout:' ? 'timeout' : 'decline', d.ops), a: ci.B, b: ci[e] });
+        if (d && d.ops && d.ops.length) rows.push({ note: lab + ' → ' + E.opsLabel(k.slice(0, -1), k === 'crash:' ? d.ops.slice(0, 1) : d.ops), a: ci.B, b: ci[e] });
       }
     }
   }
@@ -218,7 +251,7 @@ function renderOut() {
   $('banner').className = 'banner' + (ok === log.length && log.length ? ' ok' : '');
   $('banner').textContent = ok === log.length && log.length ? 'Процесс выдержал все поломки' : `Выдержано ${ok} из ${log.length} поломок`;
   $('seq').innerHTML = seqSvg(p);
-  $('log').innerHTML = log.map(d => `<tr><td>${esc(d.fault)}</td><td>${esc(d.decision)}</td><td>${esc(d.why || '—')}</td><td class="${!d.chosen ? '' : d.passed === d.total ? 'ok' : 'bad'}">${d.chosen ? `${d.passed} из ${d.total}` : '—'}${d.issues.length ? '<br>' + d.issues.map(esc).join('<br>') : ''}</td></tr>`).join('');
+  $('log').innerHTML = log.map(d => `<tr><td>${esc(d.fault)}</td><td>${esc(d.decision)}</td><td>${esc(d.why || '—')}</td><td class="${!d.chosen ? '' : d.passed === d.total ? 'ok' : 'bad'}">${d.chosen ? `${d.passed} из ${d.total}` : '—'}${d.issues.length ? '<br>' + d.issues.map(esc).join('<br>') : ''}</td><td>${d.msg ? '«' + esc(d.msg) + '»' : '—'}${d.screen.length ? `<span class="scr-bad">${d.screen.map(esc).join('<br>')}</span>` : ''}</td></tr>`).join('');
   $('tcs').innerHTML = tcs.map(c => `<tr><td>${c.id}</td><td>${esc(c.when)}</td><td>${esc(c.decision)}</td><td>${esc(c.then)}</td><td class="${c.ok === null ? '' : c.ok ? 'ok' : 'bad'}">${c.ok === null ? '—' : c.ok ? 'проходит' : 'падает: ' + c.issues.map(esc).join('; ')}</td></tr>`).join('');
 }
 
@@ -309,7 +342,7 @@ $('v-proc').addEventListener('change', e => {
 });
 $('v-proc').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.id === 'addStep') { cur.steps.push({ id: E.newId('s'), t: 'call', party: 'Внешняя система', eff: 'approve' }); return changed(true); }
+  if (b.id === 'addStep') { const n = cur.steps.filter(x => x.t === 'call').length + 1; cur.steps.push({ id: E.newId('s'), t: 'call', party: n > 1 ? 'Внешняя система ' + n : 'Внешняя система', eff: 'approve' }); return changed(true); }
   if (b.id === 'addRec') { cur.recipients.push({ id: E.newId('r'), name: 'Получатель ' + (cur.recipients.length + 1) }); return changed(true); }
   const rr = b.closest('[data-r]');
   if (rr && b.dataset.a === 'delRec') { cur.recipients.splice(+rr.dataset.r, 1); return changed(true); }
@@ -333,7 +366,7 @@ $('tabs').addEventListener('click', e => { const b = e.target.closest('[data-f]'
 $('opts').addEventListener('click', e => { const b = e.target.closest('[data-pre]'); const f = curFault(); if (b && f) decide([...E.PRESETS[f.type][+b.dataset.pre]]); });
 $('own').addEventListener('click', e => {
   const f = curFault(); if (!f) return;
-  if (e.target.id === 'chainClear') { delete cur.decisions[f.id]; persist(cur); return render('still'); }
+  if (e.target.id === 'chainClear') { cur.decisions[f.id] = { ...(cur.decisions[f.id] || {}), ops: [], own: false }; persist(cur); return render('still'); }
   const b = e.target.closest('[data-add]'); if (!b) return;
   const d = cur.decisions[f.id];
   const base = d && d.own ? d.ops : [];

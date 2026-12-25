@@ -157,3 +157,34 @@ test('пример на главном экране: перевод другу, 
   assert.equal(bad(p, 'double', ['idem']), 0);
   assert.ok(issues(p, 'timeout:s4', ['retry']).some(x => x.includes('100 000')));
 });
+
+test('падение нашего сервера: место падения меняет правильный ответ', () => {
+  const p = proc('phone');
+  assert.deepEqual(E.faultsFor(p).filter(f => f.type === 'crash').map(f => f.id), ['crash:s3', 'crash:s4']);
+  // после заморозки откат безопасен, после зачисления — нет
+  assert.equal(bad(p, 'crash:s3', ['rollback']), 0);
+  assert.equal(bad(p, 'crash:s4', ['rollback']), 2);
+  assert.equal(bad(p, 'crash:s4', ['resume']), 1);
+  assert.equal(bad(p, 'crash:s4', ['resumeIdem']), 0);
+  assert.equal(bad(p, 'crash:s4', ['recon']), 0);
+  assert.equal(bad(p, 'crash:s4', ['nothing']), 2);
+  assert.ok(issues(p, 'crash:s4', ['restart']).some(x => x.includes('100 000')));
+  // шаг «только проверяет» не даёт поломки падения
+  assert.ok(!E.faultsFor(p).some(f => f.id === 'crash:s2'));
+});
+
+test('экран клиента: ловит технические детали и обещания не по итогу', () => {
+  const p = proc('phone'), f = fault(p, 'timeout:s4');
+  const real = '[500] during [POST] to [https://prod-dbp-online-banking-core.apps.bank.kz/green-front/start-process] [CamundaClient#processStart(LoanStartRequest)]: [{"timestamp":"2026-12-25","status":500,"error":"Internal Server Error"}]';
+  const c = E.screenCheck(p, f, null, real);
+  assert.ok(c.issues[0].startsWith('Технические детали на экране'));
+  assert.ok(c.issues.some(x => x.startsWith('Слишком длинно')));
+  assert.deepEqual(E.screenCheck(p, f, null, '').issues, ['Не описано, что увидит клиент']);
+  const ev = E.evaluate(p, f, ['inquire', 'recon']);
+  assert.ok(E.screenCheck(p, f, ev, 'Перевод успешно выполнен').issues.some(x => x.startsWith('Обещает успех')));
+  assert.ok(E.screenCheck(p, f, ev, 'Деньги вернулись на счёт, попробуйте позже').issues.some(x => x.startsWith('Обещает возврат')));
+  for (const ff of E.faultsFor(p)) {
+    const e = E.evaluate(p, ff, E.goodPresets(p, ff)[0] || undefined);
+    assert.deepEqual(E.screenCheck(p, ff, e, E.suggestMsg(p, ff, e)).issues, [], ff.id);
+  }
+});

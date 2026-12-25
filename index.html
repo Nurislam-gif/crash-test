@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Краш-тест перевода денег</title>
-<meta name="claude:search" content="Краш-тест денежных процессов для системного аналитика: процесс собирается из шагов (проверить остаток, лимит, заморозить, запрос во внешнюю систему, списать), а движок сам выводит поломки и показывает на схеме, где деньги застряли, ушли дважды или пропали. На главном экране живой пример поломки, объяснение в три шага и пример с подсказками. Есть шаблоны перевода другу по номеру, оплаты на маркетплейсе и частичного возврата по QR, свои решения, схема последовательности, журнал решений и тест-кейсы для выгрузки.">
+<meta name="claude:search" content="Краш-тест денежных процессов для системного аналитика: процесс собирается из шагов (проверить остаток, лимит, заморозить, запрос во внешнюю систему, списать), а движок сам выводит поломки и показывает на схеме, где деньги застряли, ушли дважды или пропали. На главном экране живой пример поломки, объяснение в три шага и пример с подсказками. Проверяет и падение своего сервера между шагами, и текст, который клиент увидит на экране при сбое. Есть шаблоны перевода другу по номеру, оплаты на маркетплейсе и частичного возврата по QR, свои решения, схема последовательности, журнал решений и тест-кейсы для выгрузки.">
 <link rel="stylesheet" href="style.css">
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -70,6 +70,8 @@
     <div><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="15" cy="20" r="9"/><circle cx="25" cy="20" r="9"/></svg><b>Ушли дважды</b><p>Повтор без ключа, и получателю приходит двойная сумма.</p></div>
     <div><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 30h28M10 30V16M20 30V10M30 30V20"/></svg><b>Банк платит из своих</b><p>Клиенту вернули, а получатель деньги уже получил.</p></div>
     <div><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 8h14l10 10-14 14L8 22z"/><circle cx="15" cy="15" r="2.5"/></svg><b>Неверный статус</b><p>Клиент видит «возврат», хотя деньги ушли.</p></div>
+    <div><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="9" width="28" height="20" rx="3"/><path d="M14 34h12M20 29v5M13 16l5 4-5 4M21 24h6"/></svg><b>Сервер упал на полпути</b><p>Деньги заморожены, а процесс после перезапуска не знает, что делать.</p></div>
+    <div><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="12" y="4" width="16" height="32" rx="4"/><path d="M17 15l6 6M23 15l-6 6M18 30h4"/></svg><b>Ошибка 500 на экране</b><p>Клиенту показывают адрес сервиса и ответ бэкенда вместо понятного текста.</p></div>
   </div>
 
   <h2 class="h2">Для кого</h2>
@@ -131,6 +133,7 @@
       <div class="adds" id="opsAdd"></div>
     </details>
     <div id="res"></div>
+    <div id="screen" class="scr"></div>
   </aside>
 </section>
 
@@ -139,7 +142,7 @@
   <h2>Схема</h2>
   <div class="seq" id="seq"></div>
   <h2>Решения</h2>
-  <table class="stack"><thead><tr><th>Поломка</th><th>Решение</th><th>Почему</th><th>Проверка</th></tr></thead><tbody id="log"></tbody></table>
+  <table class="stack"><thead><tr><th>Поломка</th><th>Решение</th><th>Почему</th><th>Проверка</th><th>Экран клиента</th></tr></thead><tbody id="log"></tbody></table>
   <h2>Тест-кейсы</h2>
   <table class="stack"><thead><tr><th>ID</th><th>Когда</th><th>Решение</th><th>Ожидаем</th><th>Сейчас</th></tr></thead><tbody id="tcs"></tbody></table>
   <h2>Забрать</h2>

@@ -46,9 +46,17 @@ export const OPS = {
     reject: 'Отказать',
     partial: 'Вернуть сколько осталось',
   },
+  crash: {
+    nothing: 'Ничего: процесс просто прерван',
+    restart: 'Начать операцию заново',
+    resume: 'Продолжить с места остановки по журналу',
+    resumeIdem: 'Продолжить по журналу, повтор с ключом операции',
+    rollback: 'Откатить незавершённое: разморозить и вернуть',
+    recon: 'Сверить состояние с банком, потом продолжить',
+  },
 };
 // Одиночные операции: после них дальше по списку не идём
-const SINGLE = new Set(['double', 'funds', 'limit']);
+const SINGLE = new Set(['double', 'funds', 'limit', 'crash']);
 
 export const PRESETS = {
   timeout: [['refund'], ['retry'], ['retryIdem'], ['wait'], ['inquire', 'recon'], ['inquire', 'recon', 'reverse']],
@@ -56,6 +64,7 @@ export const PRESETS = {
   double: [['both'], ['uiLock'], ['dedup'], ['idem']],
   funds: [['reject'], ['waitForever'], ['wait24']],
   limit: [['reject'], ['partial']],
+  crash: [['nothing'], ['restart'], ['resume'], ['resumeIdem'], ['rollback'], ['recon']],
 };
 export const opsLabel = (type, ops) => ops.map((o, i) => { const t = OPS[type][o] || o; return i ? t[0].toLowerCase() + t.slice(1) : t; }).join(', потом ');
 
@@ -91,12 +100,15 @@ const recName = (p, id) => (p.recipients.find(r => r.id === id) || {}).name || '
 export function faultsFor(p) {
   const A = p.amount, F = [];
   const start = 3 * A;
+  // одинаковые названия систем различаем номером шага
+  const calls = p.steps.filter(s => s.t === 'call');
+  const label = s => calls.filter(c => c.party === s.party).length > 1 ? `${s.party} (шаг ${p.steps.indexOf(s) + 1})` : s.party;
   for (const s of p.steps) {
     if (s.t !== 'call') continue;
     const did = s.eff === 'credit' ? 'Зачислил' : 'Одобрил';
     F.push({
-      id: 'timeout:' + s.id, type: 'timeout', step: s.id, title: 'Нет ответа: ' + s.party,
-      q: s.party + ' молчит. Что делаем?', expect: [0, 1], start,
+      id: 'timeout:' + s.id, type: 'timeout', step: s.id, title: 'Нет ответа: ' + label(s),
+      q: label(s) + ' молчит. Что делаем?', expect: [0, 1], start,
       worlds: [
         { id: 'pb', name: did + ', связь вернулась', processed: true, back: true },
         { id: 'pd', name: did + ', лежит до вечера', processed: true, back: false },
@@ -105,14 +117,28 @@ export function faultsFor(p) {
       ],
     });
     F.push({
-      id: 'decline:' + s.id, type: 'decline', step: s.id, title: 'Отказ: ' + s.party,
-      q: s.party + ' ответил ошибкой. Что делаем?', expect: [0, 1], start,
+      id: 'decline:' + s.id, type: 'decline', step: s.id, title: 'Отказ: ' + label(s),
+      q: label(s) + ' ответил ошибкой. Что делаем?', expect: [0, 1], start,
       worlds: [
         { id: 'tmp', name: 'Временная ошибка', temporary: true },
         { id: 'fin', name: 'Окончательный отказ', temporary: false },
       ],
     });
   }
+  // падение нашего сервера: после шагов, которые меняют деньги
+  p.steps.forEach((s, i) => {
+    if (i === p.steps.length - 1) return;
+    if (!(s.t === 'hold' || (s.t === 'call' && s.eff === 'credit'))) return;
+    const what = s.t === 'hold' ? 'заморозки' : `«${label(s)}»`;
+    F.push({
+      id: 'crash:' + s.id, type: 'crash', step: s.id, title: 'Сбой сервера после ' + what,
+      q: `Наш сервер упал сразу после ${s.t === 'hold' ? 'заморозки' : 'запроса «' + label(s) + '»'} и перезапустился. Что делает процесс?`, expect: [0, 1], start,
+      worlds: [
+        { id: 'log', name: 'Шаг успел записаться в журнал', logged: true },
+        { id: 'nolog', name: 'Шаг прошёл, но в журнал не попал', logged: false },
+      ],
+    });
+  });
   F.push({
     id: 'double', type: 'double', title: 'Двойной запрос', q: 'Пришёл второй такой же запрос. Что делаем?', start,
     worlds: [
@@ -178,7 +204,27 @@ export function run(p, f, ops, wd) {
     unwind(st);
   };
   let faultUsed = false;
-  const faultHere = s => !faultUsed && f.step === s.id;
+  const faultHere = s => !faultUsed && f.step === s.id && (f.type === 'timeout' || f.type === 'decline');
+  // падение нашего сервера сразу после шага s
+  const crashAfter = s => {
+    faultUsed = true;
+    snap('Наш сервер упал', 'bank');
+    if (!ops) return 'pause';
+    const op = ops[0], who = s.t === 'call' ? s.party : 'ядром банка';
+    snap('Сервер перезапустился', 'bank');
+    const redo = () => {
+      if (s.t === 'hold') { const x = amt(p, s, w.k); w.bal.payer -= x; w.frozen += x; snap(`${p.bank}: заморожено ещё ${fmt(x)}`, 'bank'); }
+      else effect(s, true);
+    };
+    if (op === 'nothing') { snap('Операцию никто не продолжил', 'bank'); return 'stuck'; }
+    if (op === 'restart') { snap('Операцию начали заново', 'payer'); return 'restart'; }
+    if (op === 'rollback') { snap('Откатываем незавершённое', 'bank'); unwind('Возврат'); return 'stop'; }
+    if (op === 'recon') { snap(`Сверились с ${who}: шаг уже выполнен, идём дальше`, 'bank'); return 'cont'; }
+    if (wd.logged) { snap('По журналу: шаг выполнен, идём дальше', 'bank'); return 'cont'; }
+    if (op === 'resumeIdem') { snap(`Повтор с тем же ключом: ${who} ответил «уже выполнено»`, 'bank'); return 'cont'; }
+    snap('В журнале шага нет: выполняем его ещё раз', 'bank'); redo(); return 'cont';
+  };
+  const crashHere = (withFault, s) => withFault && !faultUsed && f.type === 'crash' && f.step === s.id;
 
   // 'ok' | 'stop' | 'stuck' | 'pause'
   function pass(withFault) {
@@ -208,7 +254,9 @@ export function run(p, f, ops, wd) {
       if (s.t === 'hold') {
         const x = amt(p, s, w.k);
         w.bal.payer -= x; w.frozen += x;
-        snap(`${p.bank}: заморожено ${fmt(x)}${w.bal.payer < 0 ? ', счёт в минусе' : ''}`, 'bank'); continue;
+        snap(`${p.bank}: заморожено ${fmt(x)}${w.bal.payer < 0 ? ', счёт в минусе' : ''}`, 'bank');
+        if (crashHere(withFault, s)) { const c = crashAfter(s); if (c !== 'cont') return c; }
+        continue;
       }
       if (s.t === 'settle') {
         const x = amt(p, s, w.k), take = Math.min(w.frozen, x);
@@ -216,7 +264,11 @@ export function run(p, f, ops, wd) {
         snap(`${p.bank}: списано ${fmt(x)} окончательно`, 'bank'); continue;
       }
       if (s.t === 'call') {
-        if (!(withFault && faultHere(s))) { effect(s); continue; }
+        if (!(withFault && faultHere(s))) {
+          effect(s);
+          if (crashHere(withFault, s)) { const c = crashAfter(s); if (c !== 'cont') return c; }
+          continue;
+        }
         faultUsed = true;
         if (f.type === 'timeout') {
           w.tags[s.id] = 'ждём ответ'; snap('Запрос ушёл: ' + s.party, s.id);
@@ -302,6 +354,7 @@ export function run(p, f, ops, wd) {
     snap('Старт: ' + fmt(A), 'payer');
     r = pass(true);
     if (r === 'pause') { w.paused = true; return w; }
+    if (r === 'restart') r = pass(false);
   }
   if (r === 'stuck') w.stuck = true; else w.final = true;
   const last = w.steps[w.steps.length - 1];
@@ -367,6 +420,54 @@ export function evaluate(p, f, ops, ref = reference(p)) {
   const rs = f.worlds.map(wd => { const w = run(p, f, ops, wd); return { wd, w, issues: check(p, f, wd, w, ref) }; });
   return { ops, rs, bad: rs.filter(r => r.issues.length).length };
 }
+// ---------- Экран клиента: что человек увидит при поломке ----------
+const TECH = [
+  [/\b[45]\d\d\b/, 'код ответа сервера'],
+  [/https?:\/\/|www\.|\b[\w-]+\.(?:kz|com|ru|net|org|io|local|internal)\b/i, 'адрес сервиса'],
+  [/[{}\[\]<>]|\\n/, 'кусок ответа сервера'],
+  [/\b(?:error|exception|internal|server|null|undefined|timeout|stack|trace|sql|json|post|get|api|http|status|path|timestamp)\b/i, 'технический термин'],
+  [/\b[A-Z][a-z]+[A-Z]\w*|#\w+\(|\w+\.\w+\(/, 'имя класса или метода'],
+];
+const SAYS = {
+  ok: /успешно|выполнен|отправлен|зачислен|готово|доставлен|прош[её]л/i,
+  back: /верн[её]м|вернул|возвращ|разморож/i,
+  fail: /не удалось|ошибк|отклон|отказ|не выполн|не прош/i,
+  next: /попробуй|повтор|позже|обратит|поддержк|ожида|подожд|сообщим|уведом|пополн|провер|придёт|придет|вернётся|вернется/i,
+  ref: /(?:код|номер)\s+(?:обращения|операции)/i,
+};
+// итог операции в каждом варианте: 'ok' | 'back' | 'wait'
+const outcome = r => r.w.stuck ? 'wait' : r.w.status === 'Успешно' ? 'ok' : 'back';
+export function screenCheck(p, f, ev, msg) {
+  const t = String(msg || '').trim(), issues = [], hints = [];
+  if (!t) return { issues: ['Не описано, что увидит клиент'], hints, empty: true };
+  const tech = [...new Set(TECH.filter(([re]) => re.test(t)).map(([, n]) => n))];
+  if (tech.length) issues.push('Технические детали на экране: ' + tech.join(', '));
+  if (t.length > 180) issues.push(`Слишком длинно: ${t.length} символов, клиент не дочитает`);
+  if (ev && ev.rs.length) {
+    const out = ev.rs.map(outcome), n = out.length;
+    const cnt = k => out.filter(x => x === k).length;
+    if (SAYS.ok.test(t) && !SAYS.fail.test(t) && cnt('ok') < n) issues.push(`Обещает успех, а в ${n - cnt('ok')} из ${n} случаев операция не прошла или ещё висит`);
+    if (SAYS.back.test(t) && cnt('back') < n) issues.push(`Обещает возврат, а в ${n - cnt('back')} из ${n} случаев деньги не вернулись`);
+    if (SAYS.fail.test(t) && !SAYS.back.test(t) && cnt('ok') === n) issues.push('Пугает ошибкой, хотя операция прошла');
+  }
+  const allOk = ev && ev.rs.length && ev.rs.every(r => outcome(r) === 'ok') && f.type !== 'double';
+  if (!allOk && !SAYS.next.test(t)) issues.push('Не сказано, что клиенту делать дальше');
+  if (!SAYS.ref.test(t)) hints.push('Добавьте код обращения: по нему поддержка найдёт операцию');
+  return { issues, hints, empty: false };
+}
+// безопасный текст под итог выбранного решения
+export function suggestMsg(p, f, ev) {
+  const code = 'Код обращения: 4821-7730.';
+  if (f.type === 'funds') return `Недостаточно средств. Пополните счёт и повторите перевод. ${code}`;
+  if (f.type === 'limit') return `Вернуть можно не больше оплаченной суммы. Проверьте сумму или обратитесь в поддержку. ${code}`;
+  if (f.type === 'double') return `Такой перевод уже отправлен, повторно деньги не списаны. Если нужен второй перевод, создайте его заново. ${code}`;
+  const out = ev && ev.rs.length ? new Set(ev.rs.map(outcome)) : new Set(['wait']);
+  if (out.size === 1 && out.has('back')) return `Не удалось выполнить операцию. Деньги вернулись на счёт. Попробуйте позже. ${code}`;
+  if (out.size === 1 && out.has('ok')) return `Операция выполнена. ${code}`;
+  return `Операция в обработке. Сообщим результат до конца дня, деньги не потеряются. ${code}`;
+}
+export const screenMsg = (p, f) => ((p.decisions[f.id] || {}).msg || '').trim();
+
 // Найти решения из готовых, которые выдерживают все варианты
 export function goodPresets(p, f) {
   const ref = reference(p);
@@ -400,7 +501,7 @@ export function testCases(p) {
         given: `${p.payer}: ${fmt(f.start)}. Операция ${fmt(p.amount)}.`,
         when: `${f.title}: ${wd.name.toLowerCase()}`,
         decision: ev ? opsLabel(f.type, ev.ops) : f.noChoice ? '—' : 'не выбрано',
-        then: expectedText(p, f, wd, ref),
+        then: expectedText(p, f, wd, ref) + (screenMsg(p, f) ? ` Клиент видит: «${screenMsg(p, f)}»` : ''),
         now: r ? describeEnd(p, r.w) : '—',
         ok: r ? r.issues.length === 0 : null,
         issues: r ? r.issues : [],
@@ -420,7 +521,7 @@ export function mermaid(p) {
     const x = mm(fmt(amt(p, s)));
     if (s.t === 'check') L.push(`  B->>B: Проверить остаток ${x}`);
     if (s.t === 'limit') L.push(`  B->>B: Проверить лимит возврата ${x}`);
-    if (s.t === 'hold') L.push(`  B->>P: Заморозить ${x}`);
+    if (s.t === 'hold') { L.push(`  B->>P: Заморозить ${x}`); const cf = p.decisions['crash:' + s.id]; if (cf && cf.ops && cf.ops.length) L.push(`  Note over B: Падение сервера → ${mm(opsLabel('crash', cf.ops.slice(0, 1)))}`); }
     if (s.t === 'settle') L.push(`  B->>B: Списать ${x} окончательно`);
     if (s.t === 'call') {
       const e = 'E' + ext.indexOf(s.party);
@@ -431,6 +532,8 @@ export function mermaid(p) {
       const tf = p.decisions['timeout:' + s.id], df = p.decisions['decline:' + s.id];
       if (tf && tf.ops && tf.ops.length) L.push(`  Note over B,${e}: Нет ответа → ${mm(opsLabel('timeout', tf.ops))}`);
       if (df && df.ops && df.ops.length) L.push(`  Note over B,${e}: Ошибка → ${mm(opsLabel('decline', df.ops))}`);
+      const cf = p.decisions['crash:' + s.id];
+      if (cf && cf.ops && cf.ops.length) L.push(`  Note over B: Падение сервера → ${mm(opsLabel('crash', cf.ops.slice(0, 1)))}`);
     }
   }
   L.push('  B-->>P: Статус');
@@ -447,6 +550,7 @@ export function decisionLog(p) {
       why: d.why || '',
       passed: ev ? ev.rs.length - ev.bad : 0, total: f.worlds.length, chosen: !!ev,
       issues: ev ? [...new Set(ev.rs.flatMap(r => r.issues))] : [],
+      msg: d.msg || '', screen: screenCheck(p, f, ev, d.msg).issues,
     };
   });
 }
@@ -454,6 +558,9 @@ export function markdown(p) {
   const st = p.steps.map((s, i) => `${i + 1}. ${BLOCKS[s.t]}${s.t === 'call' ? `: ${s.party} (${EFFECTS[s.eff]}${s.eff === 'credit' ? ' → ' + recName(p, s.to) : ''})` : ''}${s.pct !== 100 ? `, ${s.pct}%` : ''}`).join('\n');
   let t = `# ${p.name}\n\nСумма: ${fmt(p.amount)}. Участники: ${p.payer} → ${p.bank} → ${p.recipients.map(r => r.name).join(', ')}\n\n## Шаги\n${st}\n\n## Решения по сбоям\n\n| Поломка | Решение | Почему | Проверка |\n|---|---|---|---|\n`;
   for (const d of decisionLog(p)) t += `| ${d.fault} | ${d.decision} | ${d.why || '—'} | ${d.chosen ? `${d.passed} из ${d.total}` : '—'}${d.issues.length ? ': ' + d.issues.join('; ') : ''} |\n`;
+  const mt = s => String(s).replace(/\|/g, '/');
+  t += `\n## Что видит клиент\n\nОбщее требование: при любой ошибке клиент видит понятный текст и код обращения. Коды ответов, адреса сервисов и ответы бэкенда на экран не выводятся, они пишутся в лог.\n\n| Поломка | Текст на экране | Замечания |\n|---|---|---|\n`;
+  for (const d of decisionLog(p)) t += `| ${d.fault} | ${d.msg ? mt(d.msg) : '—'} | ${d.screen.length ? mt(d.screen.join('; ')) : 'нет'} |\n`;
   t += `\n## Схема\n\n\`\`\`mermaid\n${mermaid(p)}\n\`\`\`\n\n## Тест-кейсы\n\n| ID | Дано | Когда | Решение | Ожидаем | Сейчас |\n|---|---|---|---|---|---|\n`;
   for (const c of testCases(p)) t += `| ${c.id} | ${c.given} | ${c.when} | ${c.decision} | ${c.then} | ${c.ok === null ? '—' : c.ok ? 'проходит' : 'падает: ' + c.issues.join('; ')} |\n`;
   return t;
