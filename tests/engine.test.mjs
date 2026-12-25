@@ -146,3 +146,14 @@ test('тест-кейс знает правильный итог даже без
   assert.ok(norm(c.then).includes('Продавец +47 500 ₸, Маркетплейс +2 500 ₸'));
   assert.ok(norm(c.then).startsWith('Либо Покупатель: деньги на месте; либо Продавец'));
 });
+
+test('пример на главном экране: перевод другу, банк друга молчит', () => {
+  const p = proc('phone');
+  assert.equal(bad(p, 'timeout:s4', ['retry']), 3);
+  assert.equal(bad(p, 'timeout:s4', ['refund']), 2);
+  assert.equal(bad(p, 'timeout:s4', ['inquire', 'recon']), 0);
+  assert.equal(E.evaluate(p, fault(p, 'timeout:s4'), ['inquire', 'recon']).rs.length, 4);
+  assert.equal(bad(p, 'double', ['uiLock']), 1);
+  assert.equal(bad(p, 'double', ['idem']), 0);
+  assert.ok(issues(p, 'timeout:s4', ['retry']).some(x => x.includes('100 000')));
+});

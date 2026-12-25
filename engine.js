@@ -462,6 +462,12 @@ export function markdown(p) {
 // ---------- Шаблоны ----------
 export const TEMPLATES = [
   {
+    tpl: 'phone', name: 'Перевод другу по номеру', payer: 'Клиент', bank: 'Мой банк', amount: 50000,
+    recipients: [{ id: 'r1', name: 'Друг' }],
+    steps: [{ id: 's1', t: 'check' }, { id: 's2', t: 'call', party: 'СМП', eff: 'approve' }, { id: 's3', t: 'hold' },
+      { id: 's4', t: 'call', party: 'Банк друга', eff: 'credit', to: 'r1' }, { id: 's5', t: 'settle' }],
+  },
+  {
     tpl: 'transfer', name: 'Перевод в другой банк', payer: 'Клиент', bank: 'Банк А', amount: 100000,
     recipients: [{ id: 'r1', name: 'Получатель' }],
     steps: [{ id: 's1', t: 'check' }, { id: 's2', t: 'hold' }, { id: 's3', t: 'call', party: 'Банк Б', eff: 'credit', to: 'r1' }, { id: 's4', t: 'settle' }],
@@ -486,6 +492,6 @@ export const TEMPLATES = [
   },
 ];
 export function fromTemplate(tplId) {
-  const t = TEMPLATES.find(x => x.tpl === tplId) || TEMPLATES[0];
+  const t = TEMPLATES.find(x => x.tpl === tplId) || TEMPLATES.find(x => x.tpl === 'transfer');
   return normalize({ ...JSON.parse(JSON.stringify(t)), id: newId('p'), decisions: {}, off: [], updated: Date.now() });
 }

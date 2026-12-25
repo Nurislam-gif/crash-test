@@ -7,7 +7,7 @@ const fmt = E.fmt;
 /* ---------- Хранение: свои процессы ---------- */
 const LS = 'crash-test-processes-v1';
 let procs = [], cur = null, db = null, dbPath = '', dl = null;
-const ui = { view: 'crash', f: {}, ws: {}, tplOpen: false, confirm: false };
+const ui = { view: 'crash', f: {}, ws: {}, tplOpen: false, confirm: false, tour: null };
 
 function loadLocal() { try { const a = JSON.parse(localStorage.getItem(LS) || '[]'); return Array.isArray(a) ? a.map(E.normalize) : []; } catch { return []; } }
 function saveLocal() { try { localStorage.setItem(LS, JSON.stringify(procs.filter(p => p.saved))); } catch { } }
@@ -69,10 +69,12 @@ function renderTop() {
   $('tpls').hidden = !ui.tplOpen;
   $('tpls').innerHTML = E.TEMPLATES.map(t => `<button class="tpl" data-tpl="${t.tpl}">${esc(t.name)}</button>`).join('');
   const c = $('confirm');
-  c.hidden = !ui.confirm;
+  c.hidden = !ui.confirm || ui.view === 'home';
+  $('namebar').hidden = ui.view === 'home';
+  $('foot').hidden = ui.view === 'home';
   c.innerHTML = `<div class="row"><b>Удалить «${esc(cur.name)}»?</b><button class="btn dng" id="delYes">Удалить</button><button class="btn" id="delNo">Нет</button></div>`;
   for (const b of document.querySelectorAll('.views button')) b.setAttribute('aria-pressed', b.dataset.v === ui.view);
-  for (const v of ['proc', 'crash', 'out']) $('v-' + v).hidden = ui.view !== v;
+  for (const v of ['home', 'proc', 'crash', 'out']) $('v-' + v).hidden = ui.view !== v;
 }
 
 /* ---------- Раздел «Процесс» ---------- */
@@ -218,8 +220,46 @@ function render(mode) {
   if (ui.view === 'proc') renderProc();
   if (ui.view === 'crash') renderCrash(mode);
   if (ui.view === 'out') renderOut();
+  renderCoach();
   window.claude?.hot?.snapshot?.(() => ({ cur: cur.id, unsaved: cur.saved ? null : cur, view: ui.view, f: ui.f }));
 }
+
+/* ---------- Подсказки на примере ---------- */
+const TOUR_F = 'timeout:s4';
+function renderCoach() {
+  const c = $('coach'), on = ui.view === 'crash' && ui.tour === cur.id;
+  c.hidden = !on; if (!on) return;
+  const f = E.faultsFor(cur).find(x => x.id === TOUR_F), d = cur.decisions[TOUR_F];
+  let n = 1, text, act = '', hint = -1;
+  if (!f) { ui.tour = null; c.hidden = true; return; }
+  if (ui.f[cur.id] !== TOUR_F) { text = 'Пример про поломку «Нет ответа: Банк друга».'; act = '<button class="btn" data-coach="back">Вернуться к ней</button>'; }
+  else if (!d || !d.ops || !d.ops.length) { text = 'Банк друга не ответил на перевод. Как поступить? Начните с очевидного: «Разморозить и вернуть».'; hint = 0; }
+  else {
+    const ev = E.evaluate(cur, f, d.ops);
+    if (ev.bad) { n = 2; text = `Сломалось в ${ev.bad} из ${ev.rs.length}. Нажмите на случай с ✗ и посмотрите на схему: где оказались деньги? Потом попробуйте «Спросить статус, потом вечерняя сверка».`; hint = 4; }
+    else { n = 3; text = 'Это решение выдерживает все варианты. В «Итоге» уже готовы требование для ТЗ, тест-кейсы и схема.'; act = '<button class="btn pri" data-coach="out">Открыть итог</button>'; }
+  }
+  c.innerHTML = `<span class="c-n">${n} из 3</span><p>${text}</p>${act}<button class="c-x" data-coach="close" aria-label="Закрыть подсказки">✕</button>`;
+  for (const b of document.querySelectorAll('#opts [data-pre]')) b.classList.toggle('nudge', +b.dataset.pre === hint);
+}
+function startTour() {
+  cur = E.fromTemplate('phone'); cur.name = 'Пример: перевод другу';
+  ui.f[cur.id] = TOUR_F; ui.tour = cur.id; ui.view = 'crash'; ui.tplOpen = false;
+  render(); window.scrollTo(0, 0);
+}
+$('coach').addEventListener('click', e => {
+  const b = e.target.closest('[data-coach]'); if (!b) return;
+  const a = b.dataset.coach;
+  if (a === 'close') ui.tour = null;
+  if (a === 'back') ui.f[cur.id] = TOUR_F;
+  if (a === 'out') { ui.view = 'out'; window.scrollTo(0, 0); }
+  render();
+});
+$('v-home').addEventListener('click', e => {
+  if (e.target.closest('[data-tour]')) return startTour();
+  if (e.target.closest('[data-create]')) { cur = E.fromTemplate('empty'); persist(cur); ui.view = 'proc'; render(); window.scrollTo(0, 0); }
+});
+$('home').addEventListener('click', () => { ui.view = 'home'; ui.tplOpen = false; render(); window.scrollTo(0, 0); });
 
 /* ---------- События ---------- */
 $('plist').addEventListener('change', e => { const p = procs.find(x => x.id === e.target.value); if (p) { cur = p; ui.confirm = false; render(); } });
@@ -333,7 +373,8 @@ function start(d) {
   procs = loadLocal();
   if (d && d.unsaved && Array.isArray(d.unsaved.steps)) cur = E.normalize(d.unsaved);
   else cur = (d && procs.find(p => p.id === d.cur)) || procs[0] || E.fromTemplate('transfer');
-  if (d && d.view) ui.view = d.view;
+  let seen = false; try { seen = !!localStorage.getItem('crash-test-seen'); localStorage.setItem('crash-test-seen', '1'); } catch { }
+  if (d && d.view) ui.view = d.view; else if (!seen || !procs.length) ui.view = 'home';
   if (d && d.f) ui.f = d.f;
   render();
   connect();

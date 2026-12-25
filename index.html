@@ -4,22 +4,87 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Краш-тест перевода денег</title>
-<meta name="claude:search" content="Краш-тест денежных процессов для системного аналитика: процесс собирается из шагов (проверить остаток, лимит, заморозить, запрос во внешнюю систему, списать), а движок сам выводит поломки и показывает на схеме, где деньги застряли, ушли дважды или пропали. Есть шаблоны перевода, оплаты на маркетплейсе и частичного возврата по QR, свои решения, схема последовательности, журнал решений и тест-кейсы для выгрузки.">
+<meta name="claude:search" content="Краш-тест денежных процессов для системного аналитика: процесс собирается из шагов (проверить остаток, лимит, заморозить, запрос во внешнюю систему, списать), а движок сам выводит поломки и показывает на схеме, где деньги застряли, ушли дважды или пропали. На главном экране живой пример поломки, объяснение в три шага и пример с подсказками. Есть шаблоны перевода другу по номеру, оплаты на маркетплейсе и частичного возврата по QR, свои решения, схема последовательности, журнал решений и тест-кейсы для выгрузки.">
 <link rel="stylesheet" href="style.css">
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
 <header class="bar">
-  <div class="brand"><svg width="30" height="18" viewBox="0 0 30 18" aria-hidden="true"><path d="M4 14C10 14 9 4 15 4s6 10 11 10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="4" cy="14" r="3.4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="26" cy="14" r="3.4" fill="#0071e3"/></svg>Краш-тест</div>
+  <button class="brand" id="home" aria-label="Главный экран"><svg width="30" height="18" viewBox="0 0 30 18" aria-hidden="true"><path d="M4 14C10 14 9 4 15 4s6 10 11 10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="4" cy="14" r="3.4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="26" cy="14" r="3.4" fill="#0071e3"/></svg>Краш-тест</button>
   <select id="plist" aria-label="Мои процессы"></select>
   <button class="btn" id="new">+ Новый</button>
   <div class="views" role="group" aria-label="Раздел">
-    <button data-v="proc">Процесс</button><button data-v="crash">Краш-тест</button><button data-v="out">Итог</button>
+    <button data-v="home">Обзор</button><button data-v="proc">Процесс</button><button data-v="crash">Краш-тест</button><button data-v="out">Итог</button>
   </div>
 </header>
 <main>
 <div id="tpls" class="tpls" hidden></div>
-<div class="namebar">
+<section id="v-home" class="home" hidden>
+  <div class="hero">
+    <h1>Сломайте платёж раньше, чем его сломает прод.</h1>
+    <p class="lead">Соберите денежный процесс из шагов. Краш-тест сам найдёт, где деньги застрянут, уйдут дважды или пропадут, и проверит ваше решение во всех вариантах событий.</p>
+    <div class="cta"><button class="btn pri big" data-tour>Попробовать на примере</button><button class="btn big" data-create>Создать свой процесс</button></div>
+    <p class="hint">Без ИИ: всё считает код прямо в браузере.</p>
+  </div>
+
+  <div class="demo" aria-label="Пример: банк друга не ответил на перевод 50 000 ₸">
+    <div class="d-top"><span class="d-dot"></span>Перевод другу по номеру · 50 000 ₸</div>
+    <div class="d-route" aria-hidden="true">
+      <div class="d-track"><i class="d-fill"></i><i class="d-break"></i></div>
+      <div class="d-st" style="--x:0"><b></b><span>Клиент</span></div>
+      <div class="d-st" style="--x:1"><b></b><span>Мой банк</span></div>
+      <div class="d-st d-fail" style="--x:2"><b></b><span>Банк друга</span><em>молчит</em></div>
+      <div class="d-st d-end" style="--x:3"><b></b><span>Друг</span></div>
+      <div class="d-coin">50 000 ₸</div>
+    </div>
+    <div class="d-q">Банк друга не ответил. Что делаем?</div>
+    <div class="d-res">
+      <div class="d-row bad"><span>Отправить ещё раз</span><em>другу придёт 100 000 ₸</em><b>✗ 3 из 4</b></div>
+      <div class="d-row bad"><span>Разморозить и вернуть</span><em>банк потеряет 50 000 ₸</em><b>✗ 2 из 4</b></div>
+      <div class="d-row ok"><span>Спросить статус, потом сверка</span><em>деньги там, где должны быть</em><b>✓ 4 из 4</b></div>
+    </div>
+  </div>
+
+  <h2 class="h2">Три шага, никакой магии</h2>
+  <div class="how">
+    <div class="tile">
+      <div class="mini mini-steps" aria-hidden="true"><span>Проверить остаток</span><span>Заморозить</span><span class="on">Запрос: Банк друга</span><span>Списать</span></div>
+      <h3>Соберите</h3>
+      <p>Процесс складывается из пяти блоков: остаток, лимит, заморозка, запрос во внешнюю систему, списание. Можно взять шаблон.</p>
+    </div>
+    <div class="tile">
+      <div class="mini mini-worlds" aria-hidden="true"><span class="bad">Зачислил, связь вернулась</span><span class="bad">Зачислил, лежит до вечера</span><span class="ok">Не получил, связь вернулась</span><span class="ok">Не получил, лежит до вечера</span></div>
+      <h3>Сломайте</h3>
+      <p>Движок сам выводит поломки из шагов и прогоняет ваше решение через каждый вариант событий.</p>
+    </div>
+    <div class="tile">
+      <div class="mini mini-doc" aria-hidden="true"><b>Требование</b><i style="width:92%"></i><i style="width:70%"></i><b>Тест-кейсы</b><i style="width:84%"></i><i style="width:60%"></i><b>Схема</b><i style="width:76%"></i></div>
+      <h3>Заберите</h3>
+      <p>Требования к сбоям для ТЗ, тест-кейсы для QA и схема последовательности. Выгрузка в Markdown и Mermaid.</p>
+    </div>
+  </div>
+
+  <h2 class="h2">Что он ловит</h2>
+  <div class="catch">
+    <div><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="8" y="18" width="24" height="16" rx="4"/><path d="M13 18v-5a7 7 0 0 1 14 0v5"/></svg><b>Деньги застряли</b><p>Сумма заморожена, а выхода из состояния нет.</p></div>
+    <div><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="15" cy="20" r="9"/><circle cx="25" cy="20" r="9"/></svg><b>Ушли дважды</b><p>Повтор без ключа, и получателю приходит двойная сумма.</p></div>
+    <div><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 30h28M10 30V16M20 30V10M30 30V20"/></svg><b>Банк платит из своих</b><p>Клиенту вернули, а получатель деньги уже получил.</p></div>
+    <div><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M8 8h14l10 10-14 14L8 22z"/><circle cx="15" cy="15" r="2.5"/></svg><b>Неверный статус</b><p>Клиент видит «возврат», хотя деньги ушли.</p></div>
+  </div>
+
+  <h2 class="h2">Для кого</h2>
+  <div class="who">
+    <div><b>Системному аналитику</b><p>Требования к сбоям в ТЗ, доказанные на всех вариантах, а не придуманные.</p></div>
+    <div><b>Тестировщику</b><p>Готовые тест-кейсы: что сломать и какой результат ожидать.</p></div>
+  </div>
+
+  <div class="final">
+    <h2>Три минуты, и вы увидите, где ломается обычный перевод.</h2>
+    <button class="btn pri big" data-tour>Попробовать на примере</button>
+  </div>
+</section>
+
+<div class="namebar" id="namebar">
   <input class="pname" id="pname" aria-label="Название процесса">
   <button class="btn" id="dup">Копия</button>
   <button class="btn dng" id="del">Удалить</button>
@@ -47,6 +112,7 @@
   <p style="margin-top:14px"><button class="btn pri" data-go="crash">Ломать процесс →</button></p>
 </section>
 
+<div class="coach" id="coach" role="status" hidden></div>
 <section id="v-crash" class="crash" hidden>
   <div class="map">
     <div id="tabs" class="tabs" role="group" aria-label="Поломки"></div>
@@ -86,7 +152,7 @@
     <span id="copied" role="status"></span>
   </div>
 </section>
-<p class="hint" style="margin-top:30px">Поломки и последствия не написаны заранее: их выводит код из шагов процесса.</p>
+<p class="hint foot" id="foot">Поломки и последствия не написаны заранее: их выводит код из шагов процесса.</p>
 </main>
 <script type="module" src="app.js"></script>
 </body>
